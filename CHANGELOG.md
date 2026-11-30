@@ -2,6 +2,12 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.76 - 2026-11-30
+
+### Fixed
+- An audiobook series you own in only one narration no longer splits off into a separate "Series (Narrated by ...)" group that takes the books out of the series. Groups like that are folded back into the series the next time the author is refreshed. (#15)
+- Changing a book's series in Edit book details now also removes it from a "(Narrated by ...)" group, so it no longer shows in both. (#15)
+
 ## 0.18.75 - 2026-11-28
 
 ### Fixed
