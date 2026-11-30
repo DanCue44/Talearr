@@ -7,6 +7,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Messaging;
 using NzbDrone.Core.Books.Events;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.Parser;
 
 namespace NzbDrone.Core.Books
 {
@@ -80,6 +81,14 @@ namespace NzbDrone.Core.Books
             {
                 _logger.Debug("Processing series {0} for automatic narrator variants", series.Title);
 
+                // Talearr: a narrator copy only earns its place when the library holds the series
+                // in two or more narrations. With one narrator it pulled the owned books out of the
+                // series into "X (Narrated by Y)", so fold any such copy back into the series.
+                if (FoldSingleNarratorVariants(series))
+                {
+                    return;
+                }
+
                 // Get all books in the series
                 var seriesLinks = _seriesBookLinkService.GetLinksBySeries(series.Id);
                 if (!seriesLinks.Any())
@@ -128,6 +137,81 @@ namespace NzbDrone.Core.Books
             {
                 _logger.Error(ex, "Error processing series {0} for automatic variants", series.Title);
             }
+        }
+
+        // True when the library holds this series in fewer than two narrations: no narrator copy is
+        // made, and existing ones are folded back (their books linked to the series again, the
+        // copies removed). Runs on every series refresh, so refreshing an author repairs it.
+        internal bool FoldSingleNarratorVariants(Series series)
+        {
+            var baseKey = series.BaseSeriesId ?? series.GoodreadsSeriesId ?? series.AmazonSeriesAsin ?? series.HardcoverSeriesId ?? series.OpenLibrarySeriesId ?? series.Id.ToString();
+            var variants = _multiCopySeriesService.GetAllVariants(baseKey, series.MediaType)
+                .Where(v => v.IsNarratorVariant && v.Id != series.Id)
+                .ToList();
+
+            var baseLinks = _seriesBookLinkService.GetLinksBySeries(series.Id);
+            var variantLinks = variants
+                .SelectMany(v => _seriesBookLinkService.GetLinksBySeries(v.Id))
+                .ToList();
+
+            var bookIds = baseLinks.Concat(variantLinks).Select(l => l.BookId).Distinct().ToList();
+            if (bookIds.Count == 0)
+            {
+                return true;
+            }
+
+            var narrators = _bookService.GetBooks(bookIds)
+                .Where(b => b.BookFiles?.Any() == true && !b.Narrator.IsNullOrWhiteSpace())
+                .Select(b => b.Narrator.CleanNarratorName())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+
+            if (narrators >= 2)
+            {
+                return false;
+            }
+
+            if (variants.Count == 0)
+            {
+                return true;
+            }
+
+            var inBase = baseLinks.Select(l => l.BookId).ToHashSet();
+            var restore = variantLinks
+                .Where(l => !inBase.Contains(l.BookId))
+                .GroupBy(l => l.BookId)
+                .Select(g => g.First())
+                .Select(l => new SeriesBookLink
+                {
+                    SeriesId = series.Id,
+                    BookId = l.BookId,
+                    Position = l.Position,
+                    SeriesPosition = l.SeriesPosition,
+                    IsPrimary = l.IsPrimary,
+                    SeriesInstanceType = "original",
+                    IsInheritedLink = false
+                })
+                .ToList();
+
+            if (restore.Count > 0)
+            {
+                _seriesBookLinkService.InsertMany(restore);
+            }
+
+            if (variantLinks.Count > 0)
+            {
+                _seriesBookLinkService.DeleteMany(variantLinks);
+            }
+
+            foreach (var variant in variants)
+            {
+                _seriesService.Delete(variant.Id);
+            }
+
+            _logger.Info("Talearr: folded {0} single-narrator series cop{1} back into '{2}' ({3} book(s) relinked)",
+                variants.Count, variants.Count == 1 ? "y" : "ies", series.Title, restore.Count);
+
+            return true;
         }
 
         public async Task<bool> ShouldCreateVariantForNarrator(Series series, string narratorName)

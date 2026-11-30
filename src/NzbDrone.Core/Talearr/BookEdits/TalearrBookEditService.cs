@@ -646,6 +646,17 @@ namespace NzbDrone.Core.Talearr.BookEdits
 
                         SyncLinks(row, links, desired.Select(d => (d.Series.Id, d.Position)).ToList());
 
+                        // A narrator copy of a series ("X (Narrated by Y)") still lists the book, so the
+                        // book would show in both. The edited series replace every membership.
+                        var variantLinks = _library.GetLinks(row.Id)
+                            .Where(l => !IsOriginalLink(l) && desired.All(d => d.Series.Id != l.SeriesId))
+                            .ToList();
+                        if (variantLinks.Count > 0)
+                        {
+                            _library.DeleteLinks(variantLinks);
+                            _logger.Debug("Talearr: removed {0} narrator series link(s) of '{1}' replaced by its edited series", variantLinks.Count, row.Title);
+                        }
+
                         var first = desired.FirstOrDefault();
                         bookChanged |= SetSeriesFields(row, first.Series?.Id, first.Series?.Title, first.Series == null ? null : first.Position);
                     }

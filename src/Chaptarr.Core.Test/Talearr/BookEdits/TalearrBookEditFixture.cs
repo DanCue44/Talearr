@@ -337,6 +337,37 @@ namespace Chaptarr.Core.Test.Talearr.BookEdits
         }
 
         [Test]
+        public void series_edit_replaces_a_narrator_copy_of_the_series()
+        {
+            var main = _library.AddProviderSeries("The Messenger", BookMediaType.Audiobook, "hc:41493");
+            var bookOne = AddBook(3, BookMediaType.Audiobook, "The Messenger");
+            bookOne.BaseBookId = "hc:1";
+            _library.Link(main, bookOne, "1");
+            var copy = _library.AddSeries(new Series
+            {
+                Title = "The Messenger",
+                MediaType = BookMediaType.Audiobook,
+                Narrator = "Jeffrey Kafer",
+                BaseSeriesId = "hc:41493"
+            });
+            _library.AddLinks(new List<SeriesBookLink>
+            {
+                new SeriesBookLink { SeriesId = copy.Id, BookId = _audiobook.Id, Position = "5", SeriesPosition = 5, IsPrimary = true, SeriesInstanceType = "narrator_variant" }
+            });
+
+            Save(_audiobook.Id, new TalearrBookEditChange
+            {
+                Series = new List<TalearrSeriesEntry> { new TalearrSeriesEntry { Title = "The Messenger", Position = "5" } }
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(_library.GetLinks(_audiobook.Id).Select(l => (l.SeriesId, l.Position)), Is.EqualTo(new[] { (main.Id, "5") }));
+                Assert.That(_audiobook.SeriesId, Is.EqualTo(main.Id));
+            });
+        }
+
+        [Test]
         public void series_can_be_added_removed_and_renumbered()
         {
             var main = _library.AddProviderSeries("Crown Saga", BookMediaType.Audiobook, "gr:1");
