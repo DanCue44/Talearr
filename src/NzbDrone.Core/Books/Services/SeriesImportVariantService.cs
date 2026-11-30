@@ -19,7 +19,8 @@ namespace NzbDrone.Core.Books
     }
 
     public class SeriesImportVariantService : ISeriesImportVariantService,
-        IHandle<SeriesRefreshCompleteEvent>
+        IHandle<SeriesRefreshCompleteEvent>,
+        IHandleAsync<AuthorRefreshCompleteEvent>
     {
         private readonly ISeriesService _seriesService;
         private readonly IBookService _bookService;
@@ -312,6 +313,39 @@ namespace NzbDrone.Core.Books
             }
 
             return Task.CompletedTask;
+        }
+
+        // Talearr: SeriesRefreshCompleteEvent only fires when a series is first imported, so an
+        // author refresh is what repairs single-narrator copies made by earlier versions.
+        public void HandleAsync(AuthorRefreshCompleteEvent message)
+        {
+            var authorId = message?.Author?.Id ?? 0;
+            if (authorId <= 0)
+            {
+                return;
+            }
+
+            var authorSeries = (_seriesService.GetByAuthorId(authorId) ?? new List<Series>()).Where(s => s != null && s.Id > 0).ToList();
+
+            // A copy that took every one of the author's books leaves its series without links to
+            // the author, so reach the series through the copy as well.
+            var bases = authorSeries.Where(s => s.IsOriginal).ToList();
+            foreach (var copy in authorSeries.Where(s => s.IsNarratorVariant && !s.BaseSeriesId.IsNullOrWhiteSpace()))
+            {
+                bases.AddRange(_multiCopySeriesService.GetAllVariants(copy.BaseSeriesId, copy.MediaType).Where(s => s.IsOriginal));
+            }
+
+            foreach (var series in bases.GroupBy(s => s.Id).Select(g => g.First()))
+            {
+                try
+                {
+                    FoldSingleNarratorVariants(series);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, "Talearr: could not fold narrator copies of series '{0}'", series.Title);
+                }
+            }
         }
 
         public void Handle(SeriesRefreshCompleteEvent message)

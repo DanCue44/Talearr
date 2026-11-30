@@ -5,6 +5,7 @@ using System.Reflection;
 using NLog;
 using NUnit.Framework;
 using NzbDrone.Core.Books;
+using NzbDrone.Core.Books.Events;
 using NzbDrone.Core.Datastore;
 using NzbDrone.Core.MediaFiles;
 
@@ -58,6 +59,7 @@ namespace Chaptarr.Core.Test.Books
             {
                 ["GetAllSeries/0"] = _ => _series.ToList(),
                 ["Delete/1"] = a => { _series.RemoveAll(s => s.Id == (int)a[0]); return null; },
+                ["GetByAuthorId/1"] = _ => _series.Where(s => _links.Any(l => l.SeriesId == s.Id)).ToList(),
             });
             var linkService = RoutedProxy<ISeriesBookLinkService>.Create(new Dictionary<string, Func<object[], object>>
             {
@@ -114,7 +116,7 @@ namespace Chaptarr.Core.Test.Books
 
         private Series AddCopy(int id, string narrator)
         {
-            return AddSeries(new Series { Id = id, Title = "The Messenger", Narrator = narrator, BaseSeriesId = "hc:41493", MediaType = BookMediaType.Audiobook });
+            return AddSeries(new Series { Id = id, Title = "The Messenger", Narrator = narrator, BaseSeriesId = "hc:41493", HardcoverSeriesId = "hc:41493", MediaType = BookMediaType.Audiobook });
         }
 
         [Test]
@@ -132,6 +134,18 @@ namespace Chaptarr.Core.Test.Books
                 Assert.That(_links.Select(l => (l.SeriesId, l.BookId, l.Position, l.SeriesInstanceType)),
                     Is.EquivalentTo(new[] { (1, 10, "1", "original"), (1, 14, "5", "original") }));
             });
+        }
+
+        [Test]
+        public void an_author_refresh_folds_a_copy_that_took_every_book()
+        {
+            var copy = AddCopy(2, "Jeffrey Kafer");
+            Link(copy, AddBook(14, "Jeffrey Kafer", owned: true), "5", "narrator_variant");
+
+            _service.HandleAsync(new AuthorRefreshCompleteEvent(new Author { Id = 80 }));
+
+            Assert.That(_series.Select(s => s.Id), Is.EqualTo(new[] { _base.Id }));
+            Assert.That(_links.Select(l => (l.SeriesId, l.BookId, l.SeriesInstanceType)), Is.EqualTo(new[] { (1, 14, "original") }));
         }
 
         [Test]
