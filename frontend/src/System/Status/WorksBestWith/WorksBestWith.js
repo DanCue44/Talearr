@@ -13,7 +13,7 @@ const companions = [
   {
     name: 'NoBookEnds',
     description: 'Listen and read your Audiobookshelf library on iPhone and Android.',
-    url: 'https://nobookends.com',
+    url: 'https://nobookends.com/?ref=talearr-app',
     image: 'works-best-with-nobookends.png'
   }
 ];
