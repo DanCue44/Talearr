@@ -2,6 +2,14 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.77 - 2026-12-01
+
+### Added
+- Remove series: each series on an author page has a remove button that takes every book out of that series (audiobook and ebook) in one step. The books stay in the library and in their other series, and refreshing the author does not add the series back. Removed series are listed under the author's series with a Restore button. (#14)
+
+### Fixed
+- A series listed under two names, like "Uplink Squadron" and "Uplink Squadron Series", now shows once. The two are joined only when the names match apart from a trailing "Series", each is the only one with that name, and they share at least one book. A leftover copy from older metadata is removed the next time the author is refreshed. (#14)
+
 ## 0.18.76 - 2026-11-30
 
 ### Fixed
