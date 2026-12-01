@@ -6,7 +6,7 @@ import { connect } from 'react-redux';
 import { createSelector } from 'reselect';
 import { toggleBooksMonitored } from 'Store/Actions/bookActions';
 import { executeCommand } from 'Store/Actions/commandActions';
-import { setSeriesSort, setSeriesTableOption } from 'Store/Actions/seriesActions';
+import { fetchSeries, setSeriesSort, setSeriesTableOption } from 'Store/Actions/seriesActions';
 import createAuthorSelector from 'Store/Selectors/createAuthorSelector';
 import createCommandsSelector from 'Store/Selectors/createCommandsSelector';
 import createDimensionsSelector from 'Store/Selectors/createDimensionsSelector';
@@ -157,6 +157,7 @@ function createMapStateToProps() {
       return {
         id: currentSeries.id,
         label: currentSeries.title,
+        narrator: currentSeries.narrator,
         items: sortedBooks,
         positionMap,
         columns: series.columns,
@@ -172,6 +173,7 @@ function createMapStateToProps() {
 }
 
 const mapDispatchToProps = {
+  dispatchFetchSeries: fetchSeries,
   toggleBooksMonitored,
   setSeriesTableOption,
   dispatchSetSeriesSort: setSeriesSort,
@@ -199,6 +201,12 @@ class AuthorDetailsSeriesConnector extends Component {
     });
   };
 
+  // Talearr #14: after Remove series, reload the author's series list.
+  onSeriesRemoved = () => {
+    this.props.dispatchFetchSeries({ authorId: this.props.authorId, mediaType: this.props.selectedMediaType });
+    window.dispatchEvent(new CustomEvent('talearr-series-removed', { detail: { authorId: this.props.authorId } }));
+  };
+
   //
   // Render
 
@@ -213,6 +221,7 @@ class AuthorDetailsSeriesConnector extends Component {
         onSortPress={this.onSortPress}
         onTableOptionChange={this.onTableOptionChange}
         onMonitorBookPress={this.onMonitorBookPress}
+        onSeriesRemoved={this.onSeriesRemoved}
         selectedMediaType={this.props.selectedMediaType}
       />
     );
@@ -221,6 +230,7 @@ class AuthorDetailsSeriesConnector extends Component {
 
 AuthorDetailsSeriesConnector.propTypes = {
   authorId: PropTypes.number.isRequired,
+  dispatchFetchSeries: PropTypes.func.isRequired,
   toggleBooksMonitored: PropTypes.func.isRequired,
   setSeriesTableOption: PropTypes.func.isRequired,
   dispatchSetSeriesSort: PropTypes.func.isRequired,

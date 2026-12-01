@@ -189,6 +189,67 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
             Assert.That(BookById(response, "hc:1846586").HasAudiobook, Is.False);
         }
 
+        // Talearr #14: Hardcover's "Uplink Squadron" and Audible's "Uplink Squadron Series" were
+        // listed as two series with the same books.
+        [Test]
+        public void a_series_audible_names_with_series_on_the_end_joins_hardcovers()
+        {
+            var response = Hardcover();
+            response.Series.Single().Name = "Symbiote Wars Series";
+
+            var stats = TalearrAudibleMerge.Apply(response, Audible(), audibleLeads: true, "us");
+
+            var series = response.Series.Single();
+            Assert.That(series.Id, Is.EqualTo("hc:171839"));
+            Assert.That(series.AmazonSeriesAsin, Is.Null);
+            Assert.That(series.Name, Is.EqualTo("Symbiote Wars"));
+            Assert.That(series.Books.Select(m => m.Position).OrderBy(p => p), Is.EqualTo(new[] { "1", "2", "3", "4", "5" }));
+            Assert.That(series.Books.Select(m => m.BookId).Distinct().Count(), Is.EqualTo(5));
+            Assert.That(response.Books.Where(b => b.SeriesName != null).Select(b => b.SeriesName).Distinct(), Is.EqualTo(new[] { "Symbiote Wars" }));
+            Assert.That(stats.SeriesJoined, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void series_without_a_shared_book_stay_apart()
+        {
+            var response = Hardcover();
+            response.Series.Single().Name = "Symbiote Wars Series";
+            response.Series.Single().Books.Clear();
+
+            TalearrAudibleMerge.Apply(response, Audible(), audibleLeads: true, "us");
+
+            Assert.That(response.Series.Select(s => s.Id), Is.EquivalentTo(new[] { "hc:171839", "az:B0CT4NYQ7P" }));
+        }
+
+        [Test]
+        public void two_hardcover_series_of_that_name_stay_apart()
+        {
+            var response = Hardcover();
+            response.Series.Single().Name = "Symbiote Wars Series";
+            response.Series.Add(new V5Series
+            {
+                Id = "hc:9",
+                HardcoverSeriesId = "hc:9",
+                Name = "The Symbiote Wars Series",
+                Books = new List<V5SeriesBook> { new V5SeriesBook { BookId = "hc:1904547", Position = "4" } }
+            });
+
+            TalearrAudibleMerge.Apply(response, Audible(), audibleLeads: true, "us");
+
+            Assert.That(response.Series.Select(s => s.Id), Is.EquivalentTo(new[] { "hc:171839", "hc:9", "az:B0CT4NYQ7P" }));
+        }
+
+        [Test]
+        public void a_name_differing_by_more_than_series_stays_apart()
+        {
+            var response = Hardcover();
+            response.Series.Single().Name = "Symbiote Wars Universe";
+
+            TalearrAudibleMerge.Apply(response, Audible(), audibleLeads: true, "us");
+
+            Assert.That(response.Series.Select(s => s.Id), Is.EquivalentTo(new[] { "hc:171839", "az:B0CT4NYQ7P" }));
+        }
+
         [Test]
         public void fill_keeps_the_series_hardcover_already_gives_the_book()
         {

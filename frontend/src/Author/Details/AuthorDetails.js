@@ -36,6 +36,7 @@ import AuthorDetailsControls from './AuthorDetailsControls';
 import SelectAuthorRootFolderModal from './SelectAuthorRootFolderModal';
 import TalearrAuthorCatalogButton from './TalearrAuthorCatalogButton';
 import TalearrMergeAuthorButton from './TalearrMergeAuthorButton';
+import TalearrRemovedSeriesList from './TalearrRemovedSeriesList';
 import styles from './AuthorDetails.css';
 
 function getExpandedState(newState) {
@@ -601,6 +602,8 @@ class AuthorDetails extends Component {
 	                        );
 	                      })()
 	                    }
+
+	                    <TalearrRemovedSeriesList authorId={id} />
 	                  </TabPanel>
 
                   <TabPanel>

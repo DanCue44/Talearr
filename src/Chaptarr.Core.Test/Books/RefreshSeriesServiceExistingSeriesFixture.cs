@@ -1073,6 +1073,77 @@ namespace Chaptarr.Core.Test.Books
             Assert.That(series.DeletedIds, Is.Empty);
         }
 
+        private static SeriesBookLink LinkTo(Series series, Book book, int position)
+        {
+            return new SeriesBookLink
+            {
+                Id = (series.Id * 100) + book.Id,
+                SeriesId = series.Id,
+                BookId = book.Id,
+                Position = position.ToString(),
+                SeriesPosition = position,
+                IsPrimary = true,
+                SeriesInstanceType = "original",
+                Book = new LazyLoaded<Book>(book)
+            };
+        }
+
+        // Talearr #14: "Uplink Squadron Series" kept from the Goodreads metadata and Hardcover's
+        // "Uplink Squadron" are one series.
+        [Test]
+        public void a_goodreads_series_named_with_series_on_the_end_takes_the_hardcover_series()
+        {
+            var book = new Book { Id = 701, AuthorId = 1, Title = "Uplink Squadron", MediaType = BookMediaType.Audiobook, HardcoverBookId = "hc:701" };
+            var legacy = new Series { Id = 41, Title = "Uplink Squadron Series", GoodreadsSeriesId = "gr:344505", MediaType = BookMediaType.Audiobook };
+            var remote = CreateRemoteSeries("Uplink Squadron", null, BookMediaType.Audiobook, book);
+            remote.HardcoverSeriesId = "hc:5001";
+            var (sut, series, links) = CreateTalearr(new List<Book> { book }, legacy);
+            links.SetLinks(legacy.Id, LinkTo(legacy, book, 1));
+
+            sut.RefreshSeriesInfo(1, new List<Series> { remote }, new Author { Id = 1 }, false, false, null);
+
+            Assert.That(series.Inserted, Is.Empty);
+            Assert.That(legacy.HardcoverSeriesId, Is.EqualTo("hc:5001"));
+            Assert.That(legacy.Title, Is.EqualTo("Uplink Squadron"));
+            Assert.That(series.DeletedIds, Is.Empty);
+        }
+
+        [Test]
+        public void a_leftover_goodreads_copy_beside_the_hardcover_series_is_removed()
+        {
+            var book = new Book { Id = 701, AuthorId = 1, Title = "Uplink Squadron", MediaType = BookMediaType.Audiobook, HardcoverBookId = "hc:701" };
+            var legacy = new Series { Id = 41, Title = "Uplink Squadron Series", GoodreadsSeriesId = "gr:344505", MediaType = BookMediaType.Audiobook };
+            var current = new Series { Id = 42, Title = "Uplink Squadron", HardcoverSeriesId = "hc:5001", MediaType = BookMediaType.Audiobook };
+            var remote = CreateRemoteSeries("Uplink Squadron", null, BookMediaType.Audiobook, book);
+            remote.HardcoverSeriesId = "hc:5001";
+            var (sut, series, links) = CreateTalearr(new List<Book> { book }, legacy, current);
+            links.SetLinks(legacy.Id, LinkTo(legacy, book, 1));
+            links.SetLinks(current.Id, LinkTo(current, book, 1));
+
+            sut.RefreshSeriesInfo(1, new List<Series> { remote }, new Author { Id = 1 }, false, false, null);
+
+            Assert.That(series.DeletedIds, Is.EqualTo(new[] { legacy.Id }));
+            Assert.That(links.GetLinksBySeries(current.Id).Select(l => l.BookId), Is.EqualTo(new[] { book.Id }));
+        }
+
+        [Test]
+        public void a_goodreads_series_sharing_no_book_stays_apart()
+        {
+            var book = new Book { Id = 701, AuthorId = 1, Title = "Uplink Squadron", MediaType = BookMediaType.Audiobook, HardcoverBookId = "hc:701" };
+            var other = new Book { Id = 702, AuthorId = 1, Title = "Something Else", MediaType = BookMediaType.Audiobook, HardcoverBookId = "hc:702" };
+            var legacy = new Series { Id = 41, Title = "Uplink Squadron Series", GoodreadsSeriesId = "gr:344505", MediaType = BookMediaType.Audiobook };
+            var remote = CreateRemoteSeries("Uplink Squadron", null, BookMediaType.Audiobook, book);
+            remote.HardcoverSeriesId = "hc:5001";
+            var (sut, series, links) = CreateTalearr(new List<Book> { book, other }, legacy);
+            links.SetLinks(legacy.Id, LinkTo(legacy, other, 1));
+
+            sut.RefreshSeriesInfo(1, new List<Series> { remote }, new Author { Id = 1 }, false, false, null);
+
+            Assert.That(series.Inserted.Select(s => s.HardcoverSeriesId), Is.EqualTo(new[] { "hc:5001" }));
+            Assert.That(legacy.HardcoverSeriesId, Is.Null);
+            Assert.That(series.DeletedIds, Is.Empty);
+        }
+
         [Test]
         public void goodreads_series_talearrs_source_does_not_list_are_kept()
         {

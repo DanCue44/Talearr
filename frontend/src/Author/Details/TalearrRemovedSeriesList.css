@@ -1,0 +1,24 @@
+.removed {
+  margin-top: 20px;
+  padding: 10px 15px;
+  border: 1px solid var(--borderColor);
+  border-radius: 4px;
+  background-color: var(--cardBackgroundColor);
+}
+
+.heading {
+  margin-bottom: 8px;
+  color: var(--helpTextColor);
+  font-size: 16px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+
+.title {
+  margin-right: 10px;
+}

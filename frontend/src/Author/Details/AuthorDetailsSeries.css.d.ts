@@ -18,6 +18,7 @@ interface CssExports {
   'header': string;
   'left': string;
   'noBooks': string;
+  'removeSeriesError': string;
   'seriesTitle': string;
   'talearrSeriesLink': string;
 }

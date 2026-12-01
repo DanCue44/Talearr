@@ -377,6 +377,19 @@ CREATE TABLE IF NOT EXISTS TitleOverrides (
     BookIdHint INTEGER,
     UpdatedAt  TEXT NOT NULL
 );
+",
+
+            // 17: series a user removed from an author page (Talearr/RemovedSeries). ProviderIds
+            // holds the series' ids ("hc:1 az:B0X"), so a refresh that lists it under any of them
+            // leaves it out. Losing it brings the series back on the next refresh.
+            @"
+CREATE TABLE IF NOT EXISTS RemovedSeries (
+    Id          INTEGER NOT NULL PRIMARY KEY,
+    AuthorId    INTEGER NOT NULL,
+    Title       TEXT NOT NULL,
+    ProviderIds TEXT NOT NULL,
+    RemovedAt   TEXT NOT NULL
+);
 "
         };
 

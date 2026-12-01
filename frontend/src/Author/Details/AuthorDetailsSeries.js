@@ -4,10 +4,12 @@ import React, { Component } from 'react';
 import Icon from 'Components/Icon';
 import IconButton from 'Components/Link/IconButton';
 import Link from 'Components/Link/Link';
+import ConfirmModal from 'Components/Modal/ConfirmModal';
 import MonitorToggleButton from 'Components/MonitorToggleButton';
 import Table from 'Components/Table/Table';
 import TableBody from 'Components/Table/TableBody';
-import { icons, sortDirections } from 'Helpers/Props';
+import { icons, kinds, sortDirections } from 'Helpers/Props';
+import createAjaxRequest from 'Utilities/createAjaxRequest';
 import translate from 'Utilities/String/translate';
 import getToggledRange from 'Utilities/Table/getToggledRange';
 import BookRowConnector from './BookRowConnector';
@@ -25,6 +27,9 @@ class AuthorDetailsSeries extends Component {
     this.state = {
       isOrganizeModalOpen: false,
       isManageBooksOpen: false,
+      isRemoveSeriesOpen: false,
+      isRemovingSeries: false,
+      removeSeriesError: null,
       lastToggledBook: null
     };
   }
@@ -113,6 +118,39 @@ class AuthorDetailsSeries extends Component {
   //
   // Render
 
+  // Talearr #14: Remove series.
+  onRemoveSeriesPress = () => {
+    this.setState({ isRemoveSeriesOpen: true, removeSeriesError: null });
+  };
+
+  onRemoveSeriesCancel = () => {
+    this.setState({ isRemoveSeriesOpen: false, removeSeriesError: null });
+  };
+
+  onRemoveSeriesConfirm = () => {
+    const { id, authorId, onSeriesRemoved } = this.props;
+
+    this.setState({ isRemovingSeries: true, removeSeriesError: null });
+
+    const { request } = createAjaxRequest({
+      url: '/talearr/removedseries',
+      method: 'POST',
+      dataType: 'json',
+      contentType: 'application/json',
+      data: JSON.stringify({ seriesId: id, authorId })
+    });
+
+    request.done(() => {
+      this.setState({ isRemovingSeries: false, isRemoveSeriesOpen: false });
+      onSeriesRemoved();
+    });
+
+    request.fail((xhr) => {
+      const message = (xhr.responseJSON && xhr.responseJSON.message) || 'Could not remove this series.';
+      this.setState({ isRemovingSeries: false, removeSeriesError: message });
+    });
+  };
+
   render() {
     const {
       label,
@@ -187,7 +225,39 @@ class AuthorDetailsSeries extends Component {
             title="Series page: monitor this series"
             to={`/talearr/series/${this.props.id}`}
           />
+
+          {
+            !this.props.narrator &&
+              <IconButton
+                className={styles.talearrSeriesLink}
+                name={icons.REMOVE}
+                size={18}
+                title="Remove series: take these books out of this series"
+                onPress={this.onRemoveSeriesPress}
+              />
+          }
         </div>
+
+        <ConfirmModal
+          isOpen={this.state.isRemoveSeriesOpen}
+          kind={kinds.DANGER}
+          title="Remove Series"
+          message={
+            <div>
+              <div>
+                {`Take every book out of "${label}"? The books stay in the library and in their other series. Refreshing the author will not add this series back. You can restore it at the bottom of this page.`}
+              </div>
+              {
+                this.state.removeSeriesError &&
+                  <div className={styles.removeSeriesError}>{this.state.removeSeriesError}</div>
+              }
+            </div>
+          }
+          confirmLabel="Remove"
+          isSpinning={this.state.isRemovingSeries}
+          onConfirm={this.onRemoveSeriesConfirm}
+          onCancel={this.onRemoveSeriesCancel}
+        />
 
         <div>
           {
@@ -251,6 +321,8 @@ AuthorDetailsSeries.propTypes = {
   onExpandPress: PropTypes.func.isRequired,
   onSortPress: PropTypes.func.isRequired,
   onMonitorBookPress: PropTypes.func.isRequired,
+  onSeriesRemoved: PropTypes.func.isRequired,
+  narrator: PropTypes.string,
   uiSettings: PropTypes.object.isRequired,
   selectedMediaType: PropTypes.string
 };

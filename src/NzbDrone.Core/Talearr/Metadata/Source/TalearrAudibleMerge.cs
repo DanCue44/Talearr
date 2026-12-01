@@ -19,12 +19,12 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         public int SeriesFilled { get; set; }
         public int SeriesCreated { get; set; }
         public int BooksAdded { get; set; }
-
-        public bool Changed => EditionsAdded + AsinsFilled + SeriesFilled + SeriesCreated + BooksAdded > 0;
+        public int SeriesJoined { get; set; }
+        public bool Changed => EditionsAdded + AsinsFilled + SeriesFilled + SeriesCreated + SeriesJoined + BooksAdded > 0;
 
         public override string ToString()
         {
-            return $"{Matched} matched, {EditionsAdded} audiobook editions, {AsinsFilled} ASINs, {SeriesFilled} series places, {SeriesCreated} new series, {BooksAdded} new books";
+            return $"{Matched} matched, {EditionsAdded} audiobook editions, {AsinsFilled} ASINs, {SeriesFilled} series places, {SeriesCreated} new series, {SeriesJoined} joined series, {BooksAdded} new books";
         }
     }
 
@@ -184,6 +184,8 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                     PlaceInSeries(response, book, work, audibleLeads: true, stats);
                 }
             }
+
+            JoinRenamedSeries(response, audibleLeads, stats);
 
             if (stats.Changed && response.Summary != null)
             {
@@ -634,6 +636,93 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                 book.SeriesName = target.Name;
                 book.SeriesPosition = position;
             }
+        }
+
+        // Talearr #14: Audible and Hardcover can name one series differently ("Uplink Squadron
+        // Series" against "Uplink Squadron"), which listed every book twice. A series only Audible
+        // has (Audible id, no Hardcover or Goodreads id) joins a Hardcover-only series when all of
+        // these hold: the names match once a trailing "Series" is dropped, each is the only series
+        // of its source with that name, and they share at least one book. Anything else stays apart.
+        private static void JoinRenamedSeries(V5AuthorResponse response, bool audibleLeads, TalearrAudibleMergeStats stats)
+        {
+            static bool Has(string id) => !string.IsNullOrWhiteSpace(id);
+
+            var audibleOnly = response.Series
+                .Where(s => s != null && Has(s.AmazonSeriesAsin) && !Has(s.HardcoverSeriesId) && !Has(s.GoodreadsSeriesId))
+                .ToList();
+            var hardcoverOnly = response.Series
+                .Where(s => s != null && Has(s.HardcoverSeriesId) && !Has(s.AmazonSeriesAsin) && !Has(s.GoodreadsSeriesId))
+                .ToList();
+
+            foreach (var audible in audibleOnly)
+            {
+                var key = SeriesNameKey(audible.Name);
+                if (key.Length == 0 || audibleOnly.Count(s => SeriesNameKey(s.Name) == key) != 1)
+                {
+                    continue;
+                }
+
+                var matches = hardcoverOnly.Where(s => SeriesNameKey(s.Name) == key).ToList();
+                if (matches.Count != 1)
+                {
+                    continue;
+                }
+
+                var hardcover = matches[0];
+                hardcover.Books ??= new List<V5SeriesBook>();
+                var audibleBooks = (audible.Books ?? new List<V5SeriesBook>()).Where(m => m?.BookId != null).ToList();
+                if (!audibleBooks.Any(m => hardcover.Books.Any(h => h?.BookId == m.BookId)))
+                {
+                    continue;
+                }
+
+                foreach (var member in audibleBooks)
+                {
+                    var existing = hardcover.Books.FirstOrDefault(h => h?.BookId == member.BookId);
+                    if (existing == null)
+                    {
+                        hardcover.Books.Add(member);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(member.Position) &&
+                             (string.IsNullOrWhiteSpace(existing.Position) || (audibleLeads && existing.Position != member.Position)))
+                    {
+                        existing.Position = member.Position;
+                        existing.IsPrimary = member.IsPrimary;
+                    }
+                }
+
+                // The name without the trailing "Series" is the one kept.
+                var oldNames = new[] { TalearrSourceGapFill.Normalize(audible.Name), TalearrSourceGapFill.Normalize(hardcover.Name) };
+                if (EndsWithSeriesWord(hardcover.Name) && !EndsWithSeriesWord(audible.Name))
+                {
+                    hardcover.Name = audible.Name;
+                }
+
+                foreach (var book in response.Books.Where(b => b != null && oldNames.Contains(TalearrSourceGapFill.Normalize(b.SeriesName))))
+                {
+                    book.SeriesName = hardcover.Name;
+                }
+
+                hardcover.TotalBooks = Math.Max(Math.Max(hardcover.TotalBooks, audible.TotalBooks), hardcover.Books.Count);
+                hardcover.PrimaryBooks = Math.Max(hardcover.PrimaryBooks, hardcover.Books.Count(m => m.IsPrimary == true));
+                hardcover.Numbered |= audible.Numbered;
+
+                response.Series.Remove(audible);
+                stats.SeriesJoined++;
+            }
+        }
+
+        // A series name compared without case, punctuation, a leading article or a trailing "Series".
+        internal static string SeriesNameKey(string name)
+        {
+            var key = TalearrSourceGapFill.Normalize(name);
+            return EndsWithSeriesWord(name) ? key.Substring(0, key.Length - " series".Length).TrimEnd() : key;
+        }
+
+        private static bool EndsWithSeriesWord(string name)
+        {
+            var key = TalearrSourceGapFill.Normalize(name);
+            return key.Length > " series".Length && key.EndsWith(" series", StringComparison.Ordinal);
         }
 
         private static V5Book NewBook(Work work, string domain)

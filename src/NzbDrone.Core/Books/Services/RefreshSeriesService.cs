@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -8,7 +9,9 @@ using NzbDrone.Core.Datastore;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Talearr.BookEdits;
+using NzbDrone.Core.Talearr.Metadata.Source;
 using NzbDrone.Core.Talearr.PreferredSeries;
+using NzbDrone.Core.Talearr.RemovedSeries;
 
 namespace NzbDrone.Core.Books
 {
@@ -26,6 +29,7 @@ namespace NzbDrone.Core.Books
         private readonly Logger _logger;
         private readonly ITalearrBookEditService _bookEdits;
         private readonly ITalearrPreferredSeriesService _preferredSeries;
+        private readonly ITalearrRemovedSeriesService _removedSeries;
 
         public RefreshSeriesService(IBookService bookService,
                                     ISeriesService seriesService,
@@ -33,7 +37,8 @@ namespace NzbDrone.Core.Books
                                     IRefreshSeriesBookLinkService refreshLinkService,
                                     Logger logger,
                                     ITalearrBookEditService bookEdits = null,
-                                    ITalearrPreferredSeriesService preferredSeries = null)
+                                    ITalearrPreferredSeriesService preferredSeries = null,
+                                    ITalearrRemovedSeriesService removedSeries = null)
         : base(logger)
         {
             _bookService = bookService;
@@ -43,6 +48,7 @@ namespace NzbDrone.Core.Books
             _logger = logger;
             _bookEdits = bookEdits;
             _preferredSeries = preferredSeries;
+            _removedSeries = removedSeries;
         }
 
         private static bool HasMatchingGoodreadsSeriesId(Series local, Series remote)
@@ -107,6 +113,59 @@ namespace NzbDrone.Core.Books
                    local.MediaType == remote.MediaType &&
                    local.IsOriginal &&
                    (HasMatchingGoodreadsSeriesId(local, remote) || HasMatchingTalearrSeriesId(local, remote) || IsLegacyTitleMatch(local, remote));
+        }
+
+        // Talearr #14: legacy Goodreads series paired with a Talearr-source series whose name differs
+        // only by a trailing "Series" (FindRenamedLegacyPairs), by local series id, while a refresh runs.
+        private readonly ConcurrentDictionary<int, Series> _renamedPairs = new ConcurrentDictionary<int, Series>();
+
+        private bool Matches(Series local, Series remote)
+        {
+            return MatchesRemoteSeries(local, remote) ||
+                   (local != null && _renamedPairs.TryGetValue(local.Id, out var paired) && ReferenceEquals(paired, remote));
+        }
+
+        // A series kept from the Goodreads metadata ("Uplink Squadron Series") is the same series as
+        // one from Talearr's own source ("Uplink Squadron") when all of these hold: same format, the
+        // names match once a trailing "Series" is dropped, each is the only one of its source with
+        // that name, and they share at least one book. Then the existing row takes the new id and
+        // name instead of the author listing both.
+        internal static Dictionary<Series, Series> FindRenamedLegacyPairs(List<Series> locals, List<Series> remotes, Func<Series, HashSet<int>> localBookIds)
+        {
+            var result = new Dictionary<Series, Series>();
+
+            var legacy = locals
+                .Where(l => l != null && l.IsOriginal && IsLegacyGoodreadsSeries(l))
+                .ToList();
+            var fresh = remotes
+                .Where(r => r != null && r.IsOriginal && r.GoodreadsSeriesId.IsNullOrWhiteSpace())
+                .ToList();
+
+            foreach (var local in legacy)
+            {
+                var key = TalearrAudibleMerge.SeriesNameKey(local.Title);
+                if (key.Length == 0 || legacy.Count(l => l.MediaType == local.MediaType && TalearrAudibleMerge.SeriesNameKey(l.Title) == key) != 1)
+                {
+                    continue;
+                }
+
+                var matches = fresh.Where(r => r.MediaType == local.MediaType && TalearrAudibleMerge.SeriesNameKey(r.Title) == key).ToList();
+                if (matches.Count != 1)
+                {
+                    continue;
+                }
+
+                var remoteBooks = (matches[0].LinkItems ?? new List<SeriesBookLink>())
+                    .Select(l => l.BookId != 0 ? l.BookId : l.Book?.Value?.Id ?? 0)
+                    .Where(id => id > 0)
+                    .ToHashSet();
+                if (localBookIds(local).Overlaps(remoteBooks))
+                {
+                    result[local] = matches[0];
+                }
+            }
+
+            return result;
         }
 
         private static string BuildBookLookupKey(BookMediaType mediaType, string providerId)
@@ -287,7 +346,7 @@ namespace NzbDrone.Core.Books
         {
             // FIX: Handle potential duplicates by using FirstOrDefault instead of SingleOrDefault
             // This can happen when multiple series have the same provider IDs
-            var matches = remote.Where(x => MatchesRemoteSeries(local, x)).ToList();
+            var matches = remote.Where(x => Matches(local, x)).ToList();
 
             if (matches.Count > 1)
             {
@@ -632,14 +691,15 @@ namespace NzbDrone.Core.Books
                     goodreadsBackedRemoteSeries.Count - providerBackedRemoteSeries.Count, authorId);
             }
 
+            // Talearr: series the user removed from the author page stay removed (#14).
+            providerBackedRemoteSeries = _removedSeries?.FilterRemote(providerBackedRemoteSeries) ?? providerBackedRemoteSeries;
+
             providerBackedRemoteSeries = FilterRemoteSeriesToLocalBooks(authorId, providerBackedRemoteSeries);
             if (providerBackedRemoteSeries.Count == 0)
             {
                 _logger.Debug("[SERIES] No Goodreads-backed series could be linked to local books for authorId {0}; skipping refresh", authorId);
                 return false;
             }
-
-            var updated = false;
 
             // Discover existing series via:
             // 1) author-linked series (SeriesBookLink -> Book -> AuthorId)
@@ -665,8 +725,45 @@ namespace NzbDrone.Core.Books
                 .Select(g => g.First())
                 .ToList();
 
+            var renamed = FindRenamedLegacyPairs(existing, providerBackedRemoteSeries,
+                local => _linkService.GetLinksBySeries(local.Id).Select(l => l.BookId).ToHashSet());
+            foreach (var pair in renamed.ToList())
+            {
+                // The new series already has its own row: the old one is a leftover copy.
+                if (existing.Any(other => other.Id != pair.Key.Id && MatchesRemoteSeries(other, pair.Value)))
+                {
+                    _logger.Info("Talearr: removed series '{0}' ({1}), a leftover copy of '{2}' ({3})",
+                        pair.Key.Title, pair.Key.GoodreadsSeriesId, pair.Value.Title, SeriesProviderKey(pair.Value));
+                    DeleteEntity(pair.Key, false);
+                    existing.Remove(pair.Key);
+                    renamed.Remove(pair.Key);
+                    continue;
+                }
+
+                _logger.Info("Talearr: series '{0}' ({1}) is '{2}' ({3}) under its new name",
+                    pair.Key.Title, pair.Key.GoodreadsSeriesId, pair.Value.Title, SeriesProviderKey(pair.Value));
+                _renamedPairs[pair.Key.Id] = pair.Value;
+            }
+
+            try
+            {
+                return RefreshMatchedSeries(authorId, existing, providerBackedRemoteSeries, remoteMediaTypes, remoteData, forceBookRefresh, forceUpdateFileTags, lastUpdate);
+            }
+            finally
+            {
+                foreach (var pair in renamed)
+                {
+                    _renamedPairs.TryRemove(pair.Key.Id, out _);
+                }
+            }
+        }
+
+        private bool RefreshMatchedSeries(int authorId, List<Series> existing, List<Series> providerBackedRemoteSeries, HashSet<BookMediaType> remoteMediaTypes, Author remoteData, bool forceBookRefresh, bool forceUpdateFileTags, DateTime? lastUpdate)
+        {
+            var updated = false;
+
             var toAdd = providerBackedRemoteSeries
-                .Where(remote => !existing.Any(local => MatchesRemoteSeries(local, remote)))
+                .Where(remote => !existing.Any(local => Matches(local, remote)))
                 .ToList();
 
             if (toAdd.Any())
@@ -687,7 +784,7 @@ namespace NzbDrone.Core.Books
                 .Where(s => s != null && s.IsOriginal && remoteMediaTypes.Contains(s.MediaType))
                 .Where(s => remoteHasGoodreads ||
                             !IsLegacyGoodreadsSeries(s) ||
-                            providerBackedRemoteSeries.Any(remote => MatchesRemoteSeries(s, remote)))
+                            providerBackedRemoteSeries.Any(remote => Matches(s, remote)))
                 .GroupBy(s => s.Id)
                 .Select(g => g.First())
                 .ToList();
@@ -702,6 +799,9 @@ namespace NzbDrone.Core.Books
 
             // Talearr: and the series each book uses as its main one (Preferred series).
             _preferredSeries?.ReapplyAuthor(authorId);
+
+            // Talearr: and no book keeps a removed series as its main one.
+            _removedSeries?.ReapplyAuthor(authorId);
 
             return updated;
         }
