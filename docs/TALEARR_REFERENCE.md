@@ -304,6 +304,12 @@ Blocklist and pending releases only ever hold values Chaptarr knows.
 
 ## Reader hand-off
 
+For EPUB delivery through Connect, add **Calibre-Web Automated** under **Settings > Connect**,
+enable **On Release Import**, and select the CWA ingest folder as Talearr sees it. Use **Test**
+to check write access. Talearr keeps the library file and remembers which EPUBs it has copied
+to each ingest folder, including after CWA removes them. Use only one delivery method for a
+given CWA folder if you also configure Reader hand-off below.
+
 Settings > Conversion > **Reader hand-off** (off by default) copies each ebook imported from a
 download to a watch folder, for example the ingest folder of Calibre-Web-Automated:
 
