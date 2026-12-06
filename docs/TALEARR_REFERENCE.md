@@ -305,8 +305,10 @@ Blocklist and pending releases only ever hold values Chaptarr knows.
 ## Reader hand-off
 
 Add **Calibre-Web Automated** under **Settings > Connect**, enable **On Release Import**,
-and select the CWA ingest folder as Talearr sees it. **Formats** defaults to EPUB. Select PDF
-as well to deliver both formats on future imports. Use **Test** to check write access.
+and select the CWA ingest folder as Talearr sees it. **Formats** defaults to EPUB. You can also
+select PDF, KEPUB, MOBI, AZW and AZW3 for future imports. Either EPUB or KEPUB delivers
+files ending in `.kepub.epub`. CWA's **Retained Formats** setting controls which originals
+CWA keeps after conversion. Use **Test** to check write access.
 Talearr keeps the library file and remembers which ebooks it has copied
 to each ingest folder, including after CWA removes them. Use only one delivery method for a
 given CWA folder if you also configure Reader hand-off below.
