@@ -37,13 +37,13 @@ public class CalibreWebAutomated : NotificationBase<CalibreWebAutomatedSettings>
         return result.Success ? new ValidationResult() : new ValidationResult(new[] { new ValidationFailure(nameof(Settings.IngestFolder), result.Message) });
     }
 
-    /// <summary>Delivers each imported EPUB to the configured CWA ingest folder.</summary>
+    /// <summary>Delivers imported ebooks in the selected formats to the CWA ingest folder.</summary>
     public override void OnReleaseImport(BookDownloadMessage message)
     {
         foreach (var file in message.BookFiles)
         {
             if (string.Equals(file.MediaType, "ebook", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(Path.GetExtension(file.Path), ".epub", StringComparison.OrdinalIgnoreCase))
+                Settings.IncludesFile(file.Path))
             {
                 Deliver(file.Path);
             }
@@ -70,7 +70,7 @@ public class CalibreWebAutomated : NotificationBase<CalibreWebAutomatedSettings>
         {
             // A receipt means the entire copy was staged. Its rename is the handoff:
             // after a restart, a remaining staging file still needs publishing. A missing
-            // one has already been published, even if CWA has since removed the EPUB.
+            // one has already been published, even if CWA has since removed the file.
             if (!File.Exists(receipt))
             {
                 Directory.CreateDirectory(receipts);
