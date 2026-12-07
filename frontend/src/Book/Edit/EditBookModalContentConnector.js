@@ -7,7 +7,6 @@ import { fetchBooks, saveBook, setBookValue } from 'Store/Actions/bookActions';
 import { saveEditions } from 'Store/Actions/editionActions';
 import { saveTalearrBookTags } from 'Store/Actions/talearrBookTagActions';
 import createAuthorSelector from 'Store/Selectors/createAuthorSelector';
-import createBookSelector from 'Store/Selectors/createBookSelector';
 import selectSettings from 'Store/Selectors/selectSettings';
 import createAjaxRequest from 'Utilities/createAjaxRequest';
 import EditBookModalContent from './EditBookModalContent';
@@ -15,40 +14,31 @@ import EditBookModalContent from './EditBookModalContent';
 function createMapStateToProps() {
   return createSelector(
     (state) => state.books,
-    (state) => state.editions,
-    createBookSelector(),
+    (state, { editions }) => editions,
+    (state, { book }) => book,
     createAuthorSelector(),
     (state, { bookId }) => state.talearrBookTags.byBookId[bookId],
-    (bookState, editionState, book, author, talearrTags) => {
+    (bookState, editions, book, author, talearrTags) => {
       const {
         isSaving,
         saveError,
         pendingChanges
       } = bookState;
 
-      const {
-        isFetching,
-        isPopulated,
-        error
-      } = editionState;
-
       const bookSettings = _.pick(book, [
         'monitored',
         'anyEditionOk'
       ]);
-      bookSettings.editions = editionState.items;
+      bookSettings.editions = editions;
 
       const settings = selectSettings(bookSettings, pendingChanges, saveError);
 
       return {
         authorId: book.authorId,
         title: book.title,
-        authorName: author.authorName,
+        authorName: book.author?.authorName || author?.authorName || '',
         bookType: book.bookType,
         statistics: book.statistics,
-        isFetching,
-        isPopulated,
-        error,
         isSaving,
         saveError,
         item: settings.settings,
@@ -262,9 +252,9 @@ class EditBookModalContentConnector extends Component {
     this.props.dispatchSaveBook({
       id: this.props.bookId
     });
-    this.props.dispatchSaveEditions({
-      id: this.props.bookId
-    });
+    if (this.props.item.editions.pending) {
+      this.props.dispatchSaveEditions({ id: this.props.bookId });
+    }
   };
 
   //
@@ -307,6 +297,7 @@ class EditBookModalContentConnector extends Component {
 }
 
 EditBookModalContentConnector.propTypes = {
+  item: PropTypes.object.isRequired,
   bookId: PropTypes.number,
   authorId: PropTypes.number,
   dispatchFetchBooks: PropTypes.func.isRequired,
