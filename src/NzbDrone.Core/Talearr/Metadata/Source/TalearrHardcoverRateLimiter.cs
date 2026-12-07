@@ -31,6 +31,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         private double _tokens;
         private DateTime _lastRefill;
         private DateTime _blockedUntil = DateTime.MinValue;
+        private (int Remaining, DateTime ResetsAt)? _dailyBudget;
 
         public TalearrHardcoverRateLimiter()
             : this(() => DateTime.UtcNow, t => System.Threading.Thread.Sleep(t), DefaultBurst, DefaultRefillInterval)
@@ -47,8 +48,16 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             _lastRefill = clock();
         }
 
-        // Remaining requests today as last reported by Hardcover; null until a response carried it.
-        public int? DailyRemaining { get; private set; }
+        public (int Remaining, DateTime ResetsAt)? DailyBudget
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _dailyBudget is { } budget && _clock() < budget.ResetsAt ? budget : null;
+                }
+            }
+        }
 
         public TimeSpan TotalWaited { get; private set; }
 
@@ -111,7 +120,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
 
                     if (string.Equals(name, "daily", StringComparison.OrdinalIgnoreCase))
                     {
-                        DailyRemaining = remaining;
+                        _dailyBudget = (remaining, _clock().AddSeconds(resetSeconds));
                         continue;
                     }
 

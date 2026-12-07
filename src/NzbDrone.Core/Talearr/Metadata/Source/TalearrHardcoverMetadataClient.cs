@@ -293,7 +293,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                 {
                     Configured = IsConfigured,
                     RequestsSinceStart = _requests,
-                    DailyRemaining = _limiter.DailyRemaining,
+                    DailyRemaining = _limiter.DailyBudget?.Remaining,
                     CachedAuthors = _cache.Count,
                     LastError = _lastError,
                     LastErrorAt = _lastErrorAt
@@ -691,9 +691,9 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
 
             for (var attempt = 1; attempt <= MaxAttempts; attempt++)
             {
-                if (_limiter.DailyRemaining.HasValue && _limiter.DailyRemaining.Value <= DailyReserve)
+                if (_limiter.DailyBudget is { } budget && budget.Remaining <= DailyReserve)
                 {
-                    throw new TalearrHardcoverBudgetException("Hardcover has {0} requests left today; Talearr keeps the last {1} for search and lists", _limiter.DailyRemaining.Value, DailyReserve);
+                    throw new TalearrHardcoverBudgetException("Hardcover has {0} requests left today. Talearr reserves the last {1} for search and lists. Retry after {2:u}.", budget.Remaining, DailyReserve, budget.ResetsAt);
                 }
 
                 _limiter.Acquire();

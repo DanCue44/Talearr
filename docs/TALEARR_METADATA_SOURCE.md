@@ -106,7 +106,9 @@ requests a day. Each top-level field costs one request. A depth limit of 3 is an
   what `RateLimit` says is left, waits `t` seconds when the plan bucket is empty, and waits
   `Retry-After` on a 429 (up to 4 attempts). 5xx and 408 are retried; 401 and 403 are not.
 - It stops (`TalearrHardcoverBudgetException`) when `RateLimit` says 200 or fewer requests are
-  left today, so search, lists and import lists keep working.
+  left today, so search, lists and import lists keep working. This includes catalog reads
+  needed to add a book. The error gives the reset time in UTC. After that time, the next
+  catalog request checks the renewed budget.
 - Catalogs are cached in memory for 6 hours (200 authors at most).
 
 ## Checked against the live API (2026-10-20)
