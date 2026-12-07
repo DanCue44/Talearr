@@ -88,6 +88,21 @@ function MetadataProvider(props) {
       {
         hasSettings && !isFetching && !error &&
           <Form>
+            <FieldSet legend={translate('Hardcover')}>
+              <FormGroup>
+                <FormLabel>{translate('HardcoverDailyReserve')}</FormLabel>
+
+                <FormInputGroup
+                  type={inputTypes.NUMBER}
+                  name="hardcoverDailyReserve"
+                  min={0}
+                  helpText={translate('HardcoverDailyReserveHelpText')}
+                  onChange={onInputChange}
+                  {...settings.hardcoverDailyReserve}
+                />
+              </FormGroup>
+            </FieldSet>
+
             {
               SHOW_CALIBRE_UI &&
                 <FieldSet legend={translate('CalibreMetadata')}>

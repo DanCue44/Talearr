@@ -161,6 +161,7 @@ namespace NzbDrone.Core.Configuration.SettingsBackups
 
     internal class HardcoverSettingsBackup
     {
+        public int? DailyReserve { get; set; }
         public bool Enabled { get; set; }
         public string ApiToken { get; set; }
         public string Username { get; set; }

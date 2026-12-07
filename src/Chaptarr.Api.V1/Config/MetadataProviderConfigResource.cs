@@ -10,6 +10,7 @@ namespace Chaptarr.Api.V1.Config
         public WriteBookTagsType WriteBookTags { get; set; }
         public bool UpdateCovers { get; set; }
         public bool EmbedMetadata { get; set; }
+        public int? HardcoverDailyReserve { get; set; }
     }
 
     public static class MetadataProviderConfigResourceMapper
@@ -22,7 +23,8 @@ namespace Chaptarr.Api.V1.Config
                 ScrubAudioTags = model.ScrubAudioTags,
                 WriteBookTags = model.WriteBookTags,
                 UpdateCovers = model.UpdateCovers,
-                EmbedMetadata = model.EmbedMetadata
+                EmbedMetadata = model.EmbedMetadata,
+                HardcoverDailyReserve = model.HardcoverDailyReserve
             };
         }
     }

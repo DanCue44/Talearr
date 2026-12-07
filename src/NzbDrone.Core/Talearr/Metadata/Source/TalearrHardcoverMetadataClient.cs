@@ -96,10 +96,6 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         public const int MaxBookIdsPerEditionChunk = 50;
         public const int MaxPagesPerQuery = 200;
 
-        // Stop before Hardcover's daily limit runs out so the user's other Hardcover features
-        // (search, lists, import lists) keep working.
-        public const int DailyReserve = 200;
-
         public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
         public static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(6);
         public const int MaxCachedAuthors = 200;
@@ -691,9 +687,15 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
 
             for (var attempt = 1; attempt <= MaxAttempts; attempt++)
             {
-                if (_limiter.DailyBudget is { } budget && budget.Remaining <= DailyReserve)
+                var reserve = _configService.HardcoverDailyReserve;
+                if (_limiter.DailyBudget is { } budget && budget.Remaining <= reserve)
                 {
-                    throw new TalearrHardcoverBudgetException("Hardcover has {0} requests left today. Talearr reserves the last {1} for search and lists. Retry after {2:u}.", budget.Remaining, DailyReserve, budget.ResetsAt);
+                    if (budget.Remaining == 0)
+                    {
+                        throw new TalearrHardcoverBudgetException("Hardcover has 0 requests left today. Retry after {0:u}.", budget.ResetsAt);
+                    }
+
+                    throw new TalearrHardcoverBudgetException("Hardcover has {0} requests left today. Talearr reserves the last {1} for search and lists. Retry after {2:u}.", budget.Remaining, reserve, budget.ResetsAt);
                 }
 
                 _limiter.Acquire();

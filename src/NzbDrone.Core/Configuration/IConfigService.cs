@@ -92,6 +92,7 @@ namespace NzbDrone.Core.Configuration
         string MetadataSource { get; set; }
         string MetadataServerUrl { get; set; }
         string HardcoverApiToken { get; set; }
+        int HardcoverDailyReserve { get; set; }
         bool HardcoverEnabled { get; set; }
         string HardcoverUsername { get; set; }
         string HardcoverUserImageUrl { get; set; }
