@@ -443,6 +443,46 @@ namespace Chaptarr.Core.Test.DecisionEngine
             });
         }
 
+        [TestCase(BookMatchingStrictness.Aggressive, true)]
+        [TestCase(BookMatchingStrictness.Balanced, false)]
+        [TestCase(BookMatchingStrictness.Strict, false)]
+        public void should_reject_another_series_number_in_an_automatic_search(BookMatchingStrictness strictness, bool expectedAccepted)
+        {
+            var author = new Author { Name = "Dungeon Gamer" };
+            var book = new Book
+            {
+                Author = author,
+                Title = "Hell Difficulty Tutorial",
+                SeriesName = "Hell Difficulty Tutorial",
+                SeriesPosition = "1"
+            };
+            author.Books = new List<Book> { book };
+
+            var criteria = new BookSearchCriteria
+            {
+                Author = author,
+                Books = new List<Book> { book },
+                InteractiveSearch = false
+            };
+            var release = new ReleaseInfo
+            {
+                Title = "Dungeon Gamer - Hell Difficulty Tutorial 4",
+                Author = "Dungeon Gamer",
+                PublishDate = DateTime.UtcNow
+            };
+            var match = ReleaseTitleMatchScorer.FindBestMatch(release.Title, author.Name, new[] { book }, release.Author, author.Books);
+            var remoteBook = new RemoteBook { Release = release, SearchCriteriaMatch = match };
+            var spec = new ReleaseTitleMatchSpecification(LogManager.GetCurrentClassLogger(), ConfigServiceTestProxy.Create(strictness));
+
+            var decision = spec.IsSatisfiedBy(remoteBook, criteria);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(match.ProblemCode, Is.EqualTo(TitleMatchProblemCode.SeriesPositionMismatch));
+                Assert.That(decision.Accepted, Is.EqualTo(expectedAccepted));
+            });
+        }
+
         [Test]
         public void should_not_ignore_numeric_residue_when_match_has_a_nonnumeric_problem()
         {

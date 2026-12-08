@@ -82,8 +82,18 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
                 return Decision.RejectSoftFilter("Title/Author mismatch", "Matching");
             }
 
-            if (IsAcceptedMatch(best, identity, _configService?.BookMatchingStrictness ?? BookMatchingStrictness.Balanced))
+            var strictness = _configService?.BookMatchingStrictness ?? BookMatchingStrictness.Balanced;
+            if (IsAcceptedMatch(best, identity, strictness))
             {
+                // Talearr: an automatic search never takes a release that names another number of
+                // the wanted book's series ("Hell Difficulty Tutorial 4" for book 1). Interactive
+                // search still shows it, for the user to judge.
+                if (RejectsOtherSeriesNumber(best, strictness, subject, searchCriteria))
+                {
+                    _logger.Debug("[TITLE-MATCH] Release '{0}' names another number of the series of '{1}'", subject.Release.Title, best.Book?.Title);
+                    return GetMismatchDecision(best);
+                }
+
                 return Decision.Accept();
             }
 
@@ -104,6 +114,19 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             }
 
             return Decision.Accept();
+        }
+
+        internal static bool RejectsOtherSeriesNumber(TitleMatchResult match, BookMatchingStrictness strictness, RemoteBook subject, SearchCriteriaBase searchCriteria)
+        {
+            if (strictness != BookMatchingStrictness.Balanced ||
+                match?.IsMatch == true ||
+                searchCriteria?.InteractiveSearch == true ||
+                subject?.ReleaseSource == ReleaseSourceType.InteractiveSearch)
+            {
+                return false;
+            }
+
+            return match?.Problems?.Any(problem => problem.Code == TitleMatchProblemCode.SeriesPositionMismatch) == true;
         }
 
         internal static bool IsAcceptedMatch(TitleMatchResult match, ReleaseIdentityEvidence identity, BookMatchingStrictness strictness)

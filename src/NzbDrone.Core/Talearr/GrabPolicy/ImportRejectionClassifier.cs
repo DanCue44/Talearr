@@ -93,6 +93,13 @@ namespace NzbDrone.Core.Talearr.GrabPolicy
             return string.Join("; ", reasons.Distinct());
         }
 
+        private const string WrongBookReasonPrefix = "release contains '";
+
+        public static bool IsWrongBookReason(string reason)
+        {
+            return reason != null && reason.Split("; ").Any(part => part.StartsWith(WrongBookReasonPrefix, StringComparison.Ordinal));
+        }
+
         internal static string ClassifyMessage(string message)
         {
             var wrongBook = WrongBookRegex.Match(message);
@@ -115,7 +122,7 @@ namespace NzbDrone.Core.Talearr.GrabPolicy
                     return null;
                 }
 
-                return string.Format("release contains '{0}', not the wanted book", matched);
+                return string.Format(WrongBookReasonPrefix + "{0}', not the wanted book", matched);
             }
 
             // Talearr: the other reading of the book (abridged for unabridged or the reverse) is

@@ -887,6 +887,7 @@ namespace NzbDrone.Core.MediaFiles
             }
 
             targetBook = HydrateExpectedBook(targetBook);
+            var evidenceByBook = new Dictionary<int, string>();
 
             foreach (var decision in siblingDecisions.Where(decision => decision?.Approved == true))
             {
@@ -894,6 +895,7 @@ namespace NzbDrone.Core.MediaFiles
                 var matchedBook = localBook?.Book;
                 if (!CanRetargetSameWorkMatch(targetBook, matchedBook))
                 {
+                    RetargetByEvidence(decision, targetBook, matchedBook, decisions, expectedAuthor, downloadClientItem, evidenceByBook);
                     continue;
                 }
 
@@ -936,6 +938,99 @@ namespace NzbDrone.Core.MediaFiles
                     FormatBookLabel(targetBook),
                     FormatEditionLabel(targetEdition));
             }
+        }
+
+        // Talearr: the files matched another book by the same author (book 1 of the series, the
+        // book named after the series, an omnibus), but their ASIN, series number, title tag or
+        // running time say they are the grabbed book. Import them into the grabbed book.
+        private void RetargetByEvidence(ImportDecision<LocalBook> decision, Book targetBook, Book matchedBook, List<ImportDecision<LocalBook>> decisions, Author expectedAuthor, DownloadClientItem downloadClientItem, Dictionary<int, string> evidenceByBook)
+        {
+            var localBook = decision.Item;
+            if (localBook == null ||
+                matchedBook == null ||
+                targetBook.MediaType != matchedBook.MediaType ||
+                GetAuthorId(targetBook) <= 0 ||
+                GetAuthorId(targetBook) != GetAuthorId(matchedBook))
+            {
+                return;
+            }
+
+            if (!evidenceByBook.TryGetValue(matchedBook.Id, out var evidence))
+            {
+                EnsureEditions(targetBook);
+                EnsureEditions(matchedBook);
+
+                var files = decisions
+                    .Where(d => d?.Approved == true && d.Item?.Book?.Id == matchedBook.Id)
+                    .Select(d => d.Item)
+                    .ToList();
+
+                evidence = TalearrGrabbedBookEvidence.PointsToGrabbedBook(targetBook, matchedBook, files, downloadClientItem?.Title);
+                evidenceByBook[matchedBook.Id] = evidence;
+            }
+
+            if (evidence == null)
+            {
+                return;
+            }
+
+            var targetEdition = FindEditionForFile(targetBook, localBook.Edition);
+            if (targetEdition == null)
+            {
+                return;
+            }
+
+            localBook.Author = ResolveTargetAuthor(targetBook, matchedBook, expectedAuthor, localBook.Author);
+            localBook.Book = targetBook;
+            localBook.Edition = targetEdition;
+
+            if (targetEdition.Book == null)
+            {
+                targetEdition.Book = targetBook;
+            }
+
+            _logger.Info("Importing '{0}' into grabbed book {1} instead of {2}: {3} matches the grabbed book",
+                downloadClientItem?.Title ?? downloadClientItem?.DownloadId ?? "<unknown>",
+                FormatBookLabel(targetBook),
+                FormatBookLabel(matchedBook),
+                evidence);
+        }
+
+        private void EnsureEditions(Book book)
+        {
+            if (book == null || book.Id <= 0)
+            {
+                return;
+            }
+
+            try
+            {
+                if (book.Editions != null && book.Editions.Count > 0)
+                {
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                // Not loaded and no way to load it lazily: read it below.
+            }
+
+            book.Editions = _editionService.GetEditionsByBook(book.Id) ?? new List<Edition>();
+        }
+
+        private static Edition FindEditionForFile(Book book, Edition matchedEdition)
+        {
+            var editions = (book.Editions ?? new List<Edition>()).Where(edition => edition != null).ToList();
+            if (editions.Count == 0)
+            {
+                return null;
+            }
+
+            var wantEbook = matchedEdition?.IsEbook ?? book.MediaType == BookMediaType.Ebook;
+
+            return editions.Where(edition => edition.Monitored && edition.IsEbook == wantEbook).OrderBy(edition => edition.Id).FirstOrDefault() ??
+                   editions.Where(edition => edition.IsEbook == wantEbook).OrderBy(edition => edition.Id).FirstOrDefault() ??
+                   editions.Where(edition => edition.Monitored).OrderBy(edition => edition.Id).FirstOrDefault();
         }
 
         private Book HydrateExpectedBook(Book book)

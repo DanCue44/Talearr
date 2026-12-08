@@ -7,6 +7,7 @@ using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles.Events;
 using NzbDrone.Core.Messaging;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.Talearr.Import;
 
 namespace NzbDrone.Core.Talearr.GrabPolicy
 {
@@ -58,6 +59,20 @@ namespace NzbDrone.Core.Talearr.GrabPolicy
             var reason = ImportRejectionClassifier.Classify(trackedDownload.StatusMessages);
             if (reason == null)
             {
+                return;
+            }
+
+            // Talearr: a release whose own title names the wanted book (and its series number) is
+            // far more likely matched wrong than wrong itself. Leave it for the user, never blocklist.
+            var wantedBook = ImportRejectionClassifier.IsWrongBookReason(reason)
+                ? trackedDownload.RemoteBook?.Books?.FirstOrDefault(book => TalearrGrabbedBookEvidence.ReleaseNamesBook(trackedDownload.DownloadItem.Title, book))
+                : null;
+            if (wantedBook != null)
+            {
+                _logger.Info("Import of {0} was rejected ({1}), but the release names '{2}'; leaving it in the queue instead of blocklisting it",
+                    trackedDownload.DownloadItem.Title,
+                    reason,
+                    wantedBook.Title);
                 return;
             }
 
