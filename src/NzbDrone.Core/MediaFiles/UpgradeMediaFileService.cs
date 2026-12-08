@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -53,19 +54,29 @@ namespace NzbDrone.Core.MediaFiles
             // Ensure BookFiles collection is loaded
             var existingFiles = localBook.Book.BookFiles ?? new List<BookFile>();
 
-            // Handle cases where author path might not be set (e.g., for downloads)
-            string rootFolderPath;
-            if (localBook.Author != null && !string.IsNullOrWhiteSpace(localBook.Author.Path))
+            // Talearr: the root folder is the one this file is going to, not the one the author's
+            // main folder is in. An author with audiobooks and ebooks has its main folder under
+            // the audiobook root, and its ebooks were then copied into the Calibre library as
+            // plain files that Calibre never heard about.
+            var rootFolder = GetDestinationRootFolder(bookFile, localBook);
+            var rootFolderPath = rootFolder?.Path;
+
+            if (rootFolder == null)
             {
-                rootFolderPath = _diskProvider.GetParentFolder(localBook.Author.Path);
-            }
-            else
-            {
-                // Use the file's current location to determine root folder
-                rootFolderPath = _diskProvider.GetParentFolder(Path.GetDirectoryName(localBook.Path));
+                // Handle cases where author path might not be set (e.g., for downloads)
+                if (localBook.Author != null && !string.IsNullOrWhiteSpace(localBook.Author.Path))
+                {
+                    rootFolderPath = _diskProvider.GetParentFolder(localBook.Author.Path);
+                }
+                else
+                {
+                    // Use the file's current location to determine root folder
+                    rootFolderPath = _diskProvider.GetParentFolder(Path.GetDirectoryName(localBook.Path));
+                }
+
+                rootFolder = _rootFolderService.GetBestRootFolder(rootFolderPath);
             }
 
-            var rootFolder = _rootFolderService.GetBestRootFolder(rootFolderPath);
             var isCalibre = rootFolder?.IsCalibreLibrary == true && rootFolder.CalibreSettings != null;
 
             var settings = rootFolder?.CalibreSettings;
@@ -79,11 +90,18 @@ namespace NzbDrone.Core.MediaFiles
             foreach (var file in existingFiles)
             {
                 var bookFilePath = file.Path;
-                var subfolder = rootFolderPath.GetRelativePath(_diskProvider.GetParentFolder(bookFilePath));
+                var bookFileFolder = _diskProvider.GetParentFolder(bookFilePath);
+                var subfolder = rootFolderPath.PathEquals(bookFileFolder) || rootFolderPath.IsParentPath(bookFileFolder)
+                    ? rootFolderPath.GetRelativePath(bookFileFolder)
+                    : string.Empty;
+
+                // Talearr: a file Calibre does not know (copied in as a plain file by earlier
+                // versions) is removed like any plain file; Calibre has no formats to drop.
+                var inCalibre = isCalibre && file.CalibreId > 0;
 
                 bookFile.CalibreId = file.CalibreId;
 
-                var existingFileCanBeRemoved = isCalibre
+                var existingFileCanBeRemoved = inCalibre
                     ? _diskProvider.FileExists(bookFilePath)
                     : _diskProvider.FileExistsCanonical(bookFilePath);
 
@@ -91,7 +109,7 @@ namespace NzbDrone.Core.MediaFiles
                 {
                     _logger.Debug("Removing existing book file: {0} CalibreId: {1}", file, file.CalibreId);
 
-                    if (!isCalibre)
+                    if (!inCalibre)
                     {
                         _recycleBinProvider.DeleteFile(bookFilePath, subfolder);
                     }
@@ -134,6 +152,31 @@ namespace NzbDrone.Core.MediaFiles
             }
 
             return moveFileResult;
+        }
+
+        // Talearr: the root folder the import will put this file in, from the same path the
+        // mover builds (so an ebook kept beside its audiobook still counts as going to the
+        // audiobook folder). Null when that cannot be worked out.
+        private RootFolder GetDestinationRootFolder(BookFile bookFile, LocalBook localBook)
+        {
+            if (localBook?.Author == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var destination = _bookFileMover.GetImportDestinationPath(bookFile, localBook);
+
+                return string.IsNullOrWhiteSpace(destination)
+                    ? null
+                    : _rootFolderService.GetBestRootFolder(destination);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "Could not work out the destination root folder of {0}; using the author's folder", localBook.Path);
+                return null;
+            }
         }
     }
 }
