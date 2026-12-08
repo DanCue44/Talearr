@@ -134,6 +134,35 @@ namespace Chaptarr.Core.Test.Talearr.Catalog
         }
 
         [Test]
+        public void a_row_known_only_by_its_asin_moves_to_the_book_that_now_lists_that_asin()
+        {
+            // Big Trouble, Little Earth 2: added while only Audible listed it. Hardcover gained the
+            // book later with the same ASIN on its audiobook edition; the refresh never matches a
+            // book with a work id by an edition id, so the row has to be handed the work id.
+            var audible = new Book { Id = 9905, Title = "Big Trouble, Little Earth 2", AudibleASIN = "B0FNDXBL7C", MediaType = BookMediaType.Audiobook, Editions = new List<Edition>() };
+            var remote = new Book { Title = "Big Trouble, Little Earth 2", HardcoverBookId = "hc:2400001", AudibleASIN = "B0FNDXBL7C", MediaType = BookMediaType.Audiobook, Editions = new List<Edition>() };
+            var other = RemoteHardcover("Big Trouble, Little Earth 3", "hc:2400002");
+
+            var attached = TalearrStaleIdentityReconciler.Attach(new List<Book> { audible }, new List<Book> { remote, other }, isDisposable: _ => false);
+
+            Assert.That(attached, Is.EqualTo(1));
+            Assert.That(audible.RemoteProviderIds, Does.Contain("hc:2400001"));
+            Assert.That(audible.RemoteProviderIds, Does.Not.Contain("hc:2400002"));
+        }
+
+        [Test]
+        public void a_shared_asin_is_enough_when_the_titles_are_written_differently()
+        {
+            var audible = new Book { Id = 9934, Title = "Big Trouble, Little Earth 3: Big Trouble, Little Earth, Book 3", AudibleASIN = "B0G2ZZZZZZ", MediaType = BookMediaType.Audiobook, Editions = new List<Edition>() };
+            var remote = new Book { Title = "Big Trouble, Little Earth 3", HardcoverBookId = "hc:2400002", AudibleASIN = "B0G2ZZZZZZ", MediaType = BookMediaType.Audiobook, Editions = new List<Edition>() };
+
+            var attached = TalearrStaleIdentityReconciler.Attach(new List<Book> { audible }, new List<Book> { remote }, isDisposable: _ => false);
+
+            Assert.That(attached, Is.EqualTo(1));
+            Assert.That(audible.RemoteProviderIds, Does.Contain("hc:2400002"));
+        }
+
+        [Test]
         public void a_row_whose_asin_the_server_still_lists_is_left_alone()
         {
             var audible = new Book { Id = 381, Title = "The Synchronicity War 1", AudibleASIN = "B00QVL6T7K", MediaType = BookMediaType.Audiobook, Editions = new List<Edition>() };

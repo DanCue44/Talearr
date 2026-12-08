@@ -30,8 +30,8 @@ namespace NzbDrone.Core.Talearr.Catalog
     /// When the server's copy is already matched, but only by rows the refresh may merge away (no
     /// files, nothing pinned), an old row worth keeping is attached to it as well. The refresh then
     /// keeps the row with the files and deletes the empty copy, instead of showing the book twice.
-    /// Rows known only by an edition id (an Audible ASIN) count as old once no server book shares
-    /// that id, and "Part 1", "Book 1" and "Volume 1" compare equal to a bare "1". A series label
+    /// Rows known only by an edition id (an Audible ASIN) count as old once no server book without
+    /// a work id shares that id (a book with a work id that lists the ASIN takes the row), and "Part 1", "Book 1" and "Volume 1" compare equal to a bare "1". A series label
     /// after the title ("Opening Moves: Symbiote Wars book 2") is not another book. An audiobook
     /// only Audible lists for the author (az:{ASIN}) takes an old row of its title like any other.
     /// Nothing is written to the database here.
@@ -63,8 +63,10 @@ namespace NzbDrone.Core.Talearr.Catalog
                 return local.MediaType == remote.MediaType && localWork[local.Id].Overlaps(remoteWork[remote]);
             }
 
-            // A row with no work id is matched by its edition ids, so it is old only when no server
-            // book of its media type shares one.
+            // A row with no work id is matched by its edition ids, and only to a server book that
+            // has no work id either: it is old when no such book of its media type shares one. A
+            // server book with a work id that lists the row's ASIN (Hardcover gained a book that
+            // only Audible had) does not keep the row current, the refresh would add it again.
             var localEditions = locals.ToDictionary(b => b.Id, BookIdentity.GetEditionProviderIdentityTokens);
             var remoteEditions = remotes.ToDictionary(r => r, BookIdentity.GetEditionProviderIdentityTokens, BookReferenceComparer.Instance);
 
@@ -76,7 +78,9 @@ namespace NzbDrone.Core.Talearr.Catalog
                 }
 
                 return localEditions[local.Id].Count > 0 &&
-                       !remotes.Any(remote => remote.MediaType == local.MediaType && localEditions[local.Id].Overlaps(remoteEditions[remote]));
+                       !remotes.Any(remote => remote.MediaType == local.MediaType &&
+                                              remoteWork[remote].Count == 0 &&
+                                              localEditions[local.Id].Overlaps(remoteEditions[remote]));
             }
 
             var stale = locals.Where(IsStale).ToList();
@@ -117,6 +121,18 @@ namespace NzbDrone.Core.Talearr.Catalog
                 {
                     var editions = new HashSet<string>(group.SelectMany(BookIdentity.GetEditionProviderIdentityTokens), StringComparer.OrdinalIgnoreCase);
                     candidates = candidates.Where(c => BookIdentity.GetEditionProviderIdentityTokens(c).Overlaps(editions)).ToList();
+                }
+
+                // No server book is titled like the rows, but one lists an edition id every row
+                // has (the same ASIN): the same audiobook under a differently written title.
+                if (candidates.Count == 0 && group.All(local => localWork[local.Id].Count == 0))
+                {
+                    candidates = unmatchedRemotes
+                        .Where(remote => remote.MediaType == group.Key.MediaType &&
+                                         remoteWork[remote].Count > 0 &&
+                                         (takenBy[remote].Count == 0 || keepsSomething) &&
+                                         group.All(local => localEditions[local.Id].Overlaps(remoteEditions[remote])))
+                        .ToList();
                 }
 
                 if (candidates.Count != 1)
