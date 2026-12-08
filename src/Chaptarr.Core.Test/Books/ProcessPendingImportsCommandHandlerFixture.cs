@@ -44,11 +44,15 @@ namespace Chaptarr.Core.Test.Books
                 item.LastError = error;
             }
 
-            public void ScheduleRetry(PendingAuthorImport item, string error)
+            public void ScheduleRetry(PendingAuthorImport item, string error, DateTime? retryAt = null)
             {
                 item.OverallStatus = PendingImportStatus.Retrying;
                 item.LastError = error;
                 RetryReasons.Add(error);
+                if (retryAt.HasValue)
+                {
+                    item.NextAttemptAt = retryAt.Value;
+                }
             }
             public void Cancel(int id) => throw new NotImplementedException();
             public void RetryNow(int id) => throw new NotImplementedException();
@@ -177,7 +181,7 @@ namespace Chaptarr.Core.Test.Books
 
         private class AuthorLibraryProxy : DispatchProxy
         {
-            public AuthorTerminalException Terminal { get; set; }
+            public Exception Error { get; set; }
             public Author AddedAuthor { get; set; }
             public MonitoringConfig LastConfig { get; private set; }
 
@@ -186,9 +190,9 @@ namespace Chaptarr.Core.Test.Books
                 if (targetMethod?.Name == nameof(IAuthorLibraryService.AddAuthorAsync))
                 {
                     LastConfig = (MonitoringConfig)args[1];
-                    if (Terminal != null)
+                    if (Error != null)
                     {
-                        return Task.FromException<Author>(Terminal);
+                        return Task.FromException<Author>(Error);
                     }
 
                     return Task.FromResult(AddedAuthor);
@@ -283,7 +287,7 @@ namespace Chaptarr.Core.Test.Books
             StubPendingAuthorImportService pendingImportService,
             RecordingCommandQueue commandQueue,
             RecordingEventAggregator eventAggregator,
-            AuthorTerminalException terminal = null,
+            Exception authorError = null,
             Author author = null,
             IBookService bookService = null,
             IProvideBookInfo bookInfo = null,
@@ -296,7 +300,7 @@ namespace Chaptarr.Core.Test.Books
             ((AuthorServiceProxy)authorService).CurrentAuthor = author;
 
             var authorLibraryService = DispatchProxy.Create<IAuthorLibraryService, AuthorLibraryProxy>();
-            ((AuthorLibraryProxy)authorLibraryService).Terminal = terminal;
+            ((AuthorLibraryProxy)authorLibraryService).Error = authorError;
             ((AuthorLibraryProxy)authorLibraryService).AddedAuthor = author;
 
             if (bookService == null)
@@ -317,6 +321,29 @@ namespace Chaptarr.Core.Test.Books
                 LogManager.GetCurrentClassLogger(),
                 talearrSource: talearrSource,
                 editionService: editionService);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void hardcover_budget_defers_the_import_until_the_reported_reset(bool wrapped)
+        {
+            var reset = DateTime.UtcNow.AddHours(8);
+            Exception error = new TalearrHardcoverBudgetException(50, 50, reset);
+            if (wrapped)
+            {
+                error = new NzbDrone.Core.MetadataSource.BookInfo.BookInfoException($"Hardcover: {error.Message}", error);
+            }
+
+            var pending = Pending(14);
+            var service = new StubPendingAuthorImportService();
+            service.DueResponses.Enqueue(new List<PendingAuthorImport> { pending });
+
+            BuildHandler(service, new RecordingCommandQueue(), new RecordingEventAggregator(), authorError: error)
+                .Execute(new ProcessPendingImportsCommand());
+
+            Assert.That(pending.OverallStatus, Is.EqualTo(PendingImportStatus.Retrying));
+            Assert.That(pending.NextAttemptAt, Is.EqualTo(reset));
+            Assert.That(pending.LastError, Is.EqualTo(error.Message));
         }
 
         private class EditionServiceProxy : DispatchProxy
@@ -696,7 +723,7 @@ namespace Chaptarr.Core.Test.Books
                 pendingImportService,
                 commandQueue,
                 eventAggregator,
-                terminal: terminal);
+                authorError: terminal);
 
             handler.Execute(new ProcessPendingImportsCommand());
 
@@ -724,7 +751,7 @@ namespace Chaptarr.Core.Test.Books
                 pendingImportService,
                 commandQueue,
                 eventAggregator,
-                terminal: terminal);
+                authorError: terminal);
 
             handler.Execute(new ProcessPendingImportsCommand());
 

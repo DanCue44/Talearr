@@ -4,9 +4,11 @@ using System.IO;
 using System.Linq;
 using Dapper;
 using Microsoft.Data.Sqlite;
+using NLog;
 using NUnit.Framework;
 using NzbDrone.Common.Messaging;
 using NzbDrone.Core.Books;
+using NzbDrone.Core.Books.Services;
 using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Messaging.Events;
 
@@ -40,6 +42,22 @@ namespace Chaptarr.Core.Test.Books
                 var due = repository.GetDueForProcessing(DateTime.UtcNow, 10);
 
                 Assert.That(due.Select(x => x.Id), Is.EqualTo(new[] { 1, 4 }));
+            });
+        }
+
+        [Test]
+        public void import_deferred_to_the_daily_reset_should_only_be_due_at_or_after_reset()
+        {
+            WithCasRepository((repository, _) =>
+            {
+                var service = new PendingAuthorImportService(repository, null, new StubEventAggregator(), LogManager.GetCurrentClassLogger());
+                var item = repository.GetActiveByProviderId("gr:1");
+                var reset = DateTime.UtcNow.Date.AddDays(1);
+
+                service.ScheduleRetry(item, "Daily reserve reached", reset);
+
+                Assert.That(repository.GetDueForProcessing(reset.AddSeconds(-1), 10), Is.Empty);
+                Assert.That(repository.GetDueForProcessing(reset, 10).Single().Id, Is.EqualTo(item.Id));
             });
         }
 

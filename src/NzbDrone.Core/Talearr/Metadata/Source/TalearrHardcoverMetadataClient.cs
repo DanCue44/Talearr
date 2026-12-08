@@ -32,9 +32,14 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
     // Thrown before a request when Hardcover says too few requests are left today.
     public class TalearrHardcoverBudgetException : TalearrHardcoverException
     {
-        public TalearrHardcoverBudgetException(string message, params object[] args)
-            : base(message, args)
+        public DateTime ResetsAt { get; }
+
+        public TalearrHardcoverBudgetException(int remaining, int reserve, DateTime resetsAt)
+            : base(remaining == 0
+                ? $"Hardcover has 0 requests left today. Retry after {resetsAt:u}."
+                : $"Hardcover has {remaining} requests left today. Talearr reserves the last {reserve} for search and lists. Retry after {resetsAt:u}.")
         {
+            ResetsAt = resetsAt;
         }
     }
 
@@ -690,12 +695,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                 var reserve = _configService.HardcoverDailyReserve;
                 if (_limiter.DailyBudget is { } budget && budget.Remaining <= reserve)
                 {
-                    if (budget.Remaining == 0)
-                    {
-                        throw new TalearrHardcoverBudgetException("Hardcover has 0 requests left today. Retry after {0:u}.", budget.ResetsAt);
-                    }
-
-                    throw new TalearrHardcoverBudgetException("Hardcover has {0} requests left today. Talearr reserves the last {1} for search and lists. Retry after {2:u}.", budget.Remaining, reserve, budget.ResetsAt);
+                    throw new TalearrHardcoverBudgetException(budget.Remaining, reserve, budget.ResetsAt);
                 }
 
                 _limiter.Acquire();

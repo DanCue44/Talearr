@@ -278,6 +278,7 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
             now = now.AddSeconds(499);
             var error = Assert.Throws<TalearrHardcoverBudgetException>(() => client.GetAuthorCatalog(HardcoverFixtures.AuthorId));
             Assert.That(error.Message, Does.Contain("2026-10-20 12:08:20Z"));
+            Assert.That(error.ResetsAt, Is.EqualTo(now.AddSeconds(1)));
             Assert.That(http.Requests.Count, Is.EqualTo(1));
 
             now = now.AddSeconds(1);

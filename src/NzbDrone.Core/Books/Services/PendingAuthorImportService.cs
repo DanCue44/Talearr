@@ -25,7 +25,7 @@ namespace NzbDrone.Core.Books.Services
         List<PendingAuthorImport> GetDueForProcessing(int limit = 10);
         PendingAuthorImport GetByProviderId(string providerId);
         void UpdateStatus(PendingAuthorImport item, PendingImportStatus status, string error);
-        void ScheduleRetry(PendingAuthorImport item, string error);
+        void ScheduleRetry(PendingAuthorImport item, string error, DateTime? retryAt = null);
         void Cancel(int id);
         void RetryNow(int id);
         void CleanupOldCompleted();
@@ -616,7 +616,7 @@ namespace NzbDrone.Core.Books.Services
             }
         }
 
-        public void ScheduleRetry(PendingAuthorImport item, string error)
+        public void ScheduleRetry(PendingAuthorImport item, string error, DateTime? retryAt = null)
         {
             while (true)
             {
@@ -625,7 +625,7 @@ namespace NzbDrone.Core.Books.Services
                 current.MaxAttempts = 0;
                 current.LastAttemptAt = DateTime.UtcNow;
                 current.LastError = error;
-                current.NextAttemptAt = CalculateNextAttempt(current.AttemptCount);
+                current.NextAttemptAt = retryAt ?? CalculateNextAttempt(current.AttemptCount);
                 current.OverallStatus = PendingImportStatus.Retrying;
                 current.UpdatedAt = DateTime.UtcNow;
 
