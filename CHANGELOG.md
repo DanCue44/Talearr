@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.78 - 2026-12-08
+
+### Fixed
+- An audiobook added while only Audible listed it is no longer added a second time once Hardcover starts listing the book. The copy you have is updated in place and keeps its files and monitoring, so the book is not searched and downloaded again. Copies already doubled by earlier versions are not removed. (#17)
+
 ## 0.18.77 - 2026-12-01
 
 ### Added
