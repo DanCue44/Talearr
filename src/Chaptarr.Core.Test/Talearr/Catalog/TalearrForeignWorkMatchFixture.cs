@@ -108,6 +108,41 @@ namespace Chaptarr.Core.Test.Talearr.Catalog
                 "the ebook row does not stand for an audiobook request");
         }
 
+        // The Condemned Descent (Michael Todd, hc:238904) was requested by Allseerr as audiobook
+        // gr:299190227. Hardcover does not list the book at all, so the request waited forever.
+        [Test]
+        public void a_requested_book_hardcover_does_not_list_is_added_from_the_metadata_server()
+        {
+            var catalog = HardcoverCatalog();
+            var server = Book("The Condemned Descent", BookMediaType.Audiobook, null);
+            server.GoodreadsWorkId = "gr:299190227";
+
+            var bridged = TalearrForeignWorkMatch.Bridge(catalog, server, "gr:299190227", server.Title, BookMediaType.Audiobook, Library());
+
+            Assert.That(bridged, Is.SameAs(server));
+            Assert.That(catalog, Does.Contain(server));
+            Assert.That(catalog.Count(b => b.Title == "The Condemned Descent"), Is.EqualTo(1));
+        }
+
+        [TestCase("Michael Todd", true)]
+        [TestCase("michael todd", true)]
+        [TestCase("Michael  Todd.", true)]
+        [TestCase("Michael Anderle", false)]
+        [TestCase("", false)]
+        [TestCase(null, false)]
+        public void a_server_book_is_used_only_when_it_is_credited_to_the_library_author(string credited, bool expected)
+        {
+            Assert.That(TalearrForeignWorkMatch.IsCreditedTo(new[] { credited }, "Michael Todd", null), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void a_co_author_credit_counts_and_a_missing_author_name_never_matches()
+        {
+            Assert.That(TalearrForeignWorkMatch.IsCreditedTo(new[] { "Michael Anderle", "Michael Todd" }, "Michael Todd"), Is.True);
+            Assert.That(TalearrForeignWorkMatch.IsCreditedTo(new[] { "Michael Todd" }, null, ""), Is.False);
+            Assert.That(TalearrForeignWorkMatch.IsCreditedTo(null, "Michael Todd"), Is.False);
+        }
+
         // Hardcover's catalog for the author: both formats of One Second After, plus a subtitled
         // copy of the same title as Hardcover often lists.
         private static List<Book> HardcoverCatalog()

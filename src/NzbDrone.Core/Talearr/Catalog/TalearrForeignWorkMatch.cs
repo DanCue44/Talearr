@@ -106,6 +106,23 @@ namespace NzbDrone.Core.Talearr.Catalog
             return null;
         }
 
+        // Whether a work the metadata server credits to these authors belongs to the library
+        // author, known by any of the given names. Names are compared the way author folders
+        // are (case, accents and punctuation ignored).
+        public static bool IsCreditedTo(IEnumerable<string> creditedAuthors, params string[] authorNames)
+        {
+            var names = (authorNames ?? Array.Empty<string>())
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.CleanAuthorName())
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            return names.Count > 0 &&
+                   (creditedAuthors ?? Enumerable.Empty<string>())
+                   .Where(name => !string.IsNullOrWhiteSpace(name))
+                   .Any(name => names.Contains(name.CleanAuthorName()));
+        }
+
         private static string HardcoverWork(Book book)
         {
             if (string.IsNullOrWhiteSpace(book?.HardcoverBookId))

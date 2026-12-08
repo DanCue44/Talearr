@@ -318,6 +318,14 @@ namespace NzbDrone.Core.Books.Services
                     }
 
                     var title = serverBook?.Title ?? RequestedWorkTitle(providerId, mediaType, serverAuthorProviderId, config);
+                    if (serverBook == null && foreign)
+                    {
+                        // The author was found by its Hardcover id, so there is no server
+                        // catalog to take the book from: read the one requested work instead.
+                        serverBook = RequestedServerWork(providerId, mediaType, hardcoverAuthor, existingAuthor);
+                        title = title.IsNullOrWhiteSpace() ? serverBook?.Title : title;
+                    }
+
                     if (string.IsNullOrWhiteSpace(title))
                     {
                         continue;
@@ -327,7 +335,12 @@ namespace NzbDrone.Core.Books.Services
                         ? _bookService.GetBooksByAuthor(existingAuthor.Id) ?? new List<Book>()
                         : new List<Book>();
                     var bridged = TalearrForeignWorkMatch.Bridge(hardcoverAuthor.Books, serverBook, foreign ? providerId : null, title, mediaType, libraryBooks);
-                    if (bridged != null && !ReferenceEquals(bridged, serverBook))
+                    if (bridged != null && ReferenceEquals(bridged, serverBook) && serverAuthor == null)
+                    {
+                        _logger.Info("Requested {0} work {1} ('{2}') is not on Hardcover; added from the metadata server for author '{3}'",
+                            mediaType, providerId, title, existingAuthor?.Name ?? hardcoverAuthor.Name);
+                    }
+                    else if (bridged != null && !ReferenceEquals(bridged, serverBook))
                     {
                         _logger.Info("Requested {0} work {1} ('{2}') is Hardcover's {3} for author '{4}'",
                             mediaType, providerId, title, bridged.HardcoverBookId, existingAuthor?.Name);
@@ -338,6 +351,42 @@ namespace NzbDrone.Core.Books.Services
                             mediaType, providerId, title, existingAuthor?.Name);
                     }
                 }
+            }
+        }
+
+        // Talearr: the metadata server's copy of one requested work, for a book Hardcover does
+        // not list (The Condemned Descent, gr:299190227, requested from Allseerr). It is used only
+        // when the server credits it to this author by name, so a wrong id never puts another
+        // author's book here.
+        private Book RequestedServerWork(string providerId, BookMediaType mediaType, Author hardcoverAuthor, Author existingAuthor)
+        {
+            if (_authorInfo is not IProvideBookInfo bookInfo)
+            {
+                return null;
+            }
+
+            try
+            {
+                var work = bookInfo.GetWorkInfo(providerId.Trim(), mediaType, null);
+                var book = work?.Item2;
+                if (book == null || book.Editions?.Any() != true)
+                {
+                    return null;
+                }
+
+                var credited = (work.Item3 ?? new List<Author>()).Select(author => author?.Name);
+                if (!TalearrForeignWorkMatch.IsCreditedTo(credited, hardcoverAuthor?.Name, existingAuthor?.Name))
+                {
+                    _logger.Debug("Requested work {0} ('{1}') is not credited to author '{2}' by the metadata server; not added", providerId, book.Title, hardcoverAuthor?.Name);
+                    return null;
+                }
+
+                return book;
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "Could not read requested work {0} from the metadata server", providerId);
+                return null;
             }
         }
 
@@ -509,6 +558,15 @@ namespace NzbDrone.Core.Books.Services
             // CRITICAL: Verify dual-record creation is happening
             _logger.Debug("[DUAL-RECORD] Author '{0}' fetched with {1} books from API",
                 author.Name, author.Books?.Count ?? 0);
+
+            // Talearr: an author read from Hardcover by its own id can be asked for a book by a
+            // Goodreads id; carry that book in before the catalog is used.
+            if (!usedMetadataFallback &&
+                (_authorInfo as BookInfoProxy)?.TalearrSourceActive == true &&
+                TalearrSourcePayloads.TryParseId(providerId, out _))
+            {
+                BridgeRequestedWorks(author, null, null, null, config);
+            }
 
             if (config != null)
             {

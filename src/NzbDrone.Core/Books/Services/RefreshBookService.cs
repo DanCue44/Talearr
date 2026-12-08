@@ -437,6 +437,17 @@ namespace NzbDrone.Core.Books
             return !HasKnownFiles(local);
         }
 
+        // Talearr: a book added from the metadata server because Hardcover does not list it
+        // (a Goodreads id and no Hardcover id, under an author read from Hardcover) is never in
+        // the refresh data until Hardcover gains it.
+        protected override bool IsKeptWithoutRemote(Book local)
+        {
+            return local != null &&
+                   string.IsNullOrWhiteSpace(local.HardcoverBookId) &&
+                   (!string.IsNullOrWhiteSpace(local.GoodreadsWorkId) || !string.IsNullOrWhiteSpace(local.OpenLibraryWorkId)) &&
+                   !string.IsNullOrWhiteSpace(local.Author?.HardcoverAuthorId);
+        }
+
         private static bool HasLocalBookInstancePreservationMarker(Book book)
         {
             if (book == null)

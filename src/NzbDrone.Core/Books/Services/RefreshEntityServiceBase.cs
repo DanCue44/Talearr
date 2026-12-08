@@ -67,6 +67,13 @@ namespace NzbDrone.Core.Books
             return true;
         }
 
+        // Talearr: an entity that is known to be missing from the source it refreshes from, so
+        // its absence is not an error.
+        protected virtual bool IsKeptWithoutRemote(TEntity local)
+        {
+            return false;
+        }
+
         protected abstract UpdateResult UpdateEntity(TEntity local, TEntity remote);
 
         protected virtual UpdateResult MoveEntity(TEntity local, TEntity remote)
@@ -139,6 +146,11 @@ namespace NzbDrone.Core.Books
                 {
                     _logger.Warn($"{typeof(TEntity).Name} {local} not found in metadata and is being deleted");
                     DeleteEntity(local, false);
+                    return false;
+                }
+                else if (IsKeptWithoutRemote(local))
+                {
+                    _logger.Debug($"{typeof(TEntity).Name} {local} is not in this author's metadata source and is kept as it is");
                     return false;
                 }
                 else
