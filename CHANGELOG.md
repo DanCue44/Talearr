@@ -2,6 +2,15 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.79 - 2026-12-09
+
+### Fixed
+- A book requested from Allseerr that Hardcover does not list is now added from the Goodreads data instead of waiting forever. (Allseerr #16)
+- Ebooks for an author who also has audiobooks are imported through Calibre again, instead of being copied into the Calibre folder as plain files. (#19)
+- A download that import matched to another book by the same author (book 1 of the series, the book named after the series, an omnibus) is imported into the grabbed book when its ASIN, series number, title tag or running time say it is that book. A release whose title names the wanted book is no longer blocklisted after such a mismatch, and automatic searches no longer grab a release that names another number of the wanted book's series. (#20)
+- An audiobook whose book still carries the print or ebook release date now counts as released on its audiobook edition's date: it shows on the calendar and in the iCal feed on that date, and it stays off Wanted Missing and out of searches until then. The book's own date is unchanged. (#21)
+- A release that writes "Book 16" for a title ending in a number, like "The Primal Hunter Book 16 - Zogarth" for "The Primal Hunter 16", is no longer rejected as a Title/Author mismatch. Releases naming another number of the series are still rejected. (#22)
+
 ## 0.18.78 - 2026-12-08
 
 ### Fixed
