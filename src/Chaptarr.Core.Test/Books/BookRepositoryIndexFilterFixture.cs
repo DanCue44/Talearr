@@ -71,6 +71,7 @@ namespace Chaptarr.Core.Test.Books
                 Assert.That(ebookTargets.Select(target => (target.AuthorId, target.BookId)),
                     Is.EqualTo(new[] { (10, 1) }));
 
+                // 9 has no file either, but its audiobook edition is not out, so it is not searched yet.
                 var scopedAudiobookTargets = sut.GetMissingBookSearchTargets(BookMediaType.Audiobook, authorId: 20);
 
                 Assert.That(scopedAudiobookTargets.Select(target => (target.AuthorId, target.BookId)),
@@ -108,7 +109,8 @@ namespace Chaptarr.Core.Test.Books
                 var end = DateTime.UtcNow.AddDays(8);
 
                 var allAuthors = sut.BooksBetweenDates(start, end, includeUnmonitored: false);
-                Assert.That(allAuthors.Select(book => book.Id).OrderBy(id => id), Is.EqualTo(new[] { 1, 3, 4, 5, 7 }));
+                // 9: its monitored audiobook edition falls in the range, its own date does not.
+                Assert.That(allAuthors.Select(book => book.Id).OrderBy(id => id), Is.EqualTo(new[] { 1, 3, 4, 5, 7, 9 }));
 
                 var oneAuthor = sut.AuthorBooksBetweenDates(new Author { Id = 10 }, start, end, includeUnmonitored: false);
                 Assert.That(oneAuthor.Select(book => book.Id).OrderBy(id => id), Is.EqualTo(new[] { 1, 3, 4, 5 }));
@@ -154,7 +156,7 @@ namespace Chaptarr.Core.Test.Books
                     monitored: null,
                     missing: true);
 
-                Assert.That(missingIds, Is.EqualTo(new[] { 7 }));
+                Assert.That(missingIds, Is.EqualTo(new[] { 7, 9 }));
 
                 var wantedIds = sut.GetBookIds(
                     includeUnmonitored: true,
@@ -163,6 +165,7 @@ namespace Chaptarr.Core.Test.Books
                     monitored: null,
                     wanted: true);
 
+                // 9 is not wanted yet: its audiobook edition is not out.
                 Assert.That(wantedIds, Is.EqualTo(new[] { 7 }));
 
                 var missingBuckets = sut.GetBookBuckets(
@@ -174,7 +177,7 @@ namespace Chaptarr.Core.Test.Books
                     monitored: null,
                     missing: true);
 
-                Assert.That(missingBuckets.TotalCount, Is.EqualTo(1));
+                Assert.That(missingBuckets.TotalCount, Is.EqualTo(2));
             });
         }
 
@@ -192,7 +195,7 @@ namespace Chaptarr.Core.Test.Books
 
                 // Sizes: book 8 = 789 + 790, book 4 = 456, book 3 = 123, the rest have no files.
                 Assert.That(descending.Records.Select(book => book.Id),
-                    Is.EqualTo(new[] { 8, 4, 3, 7, 6, 5, 2, 1 }));
+                    Is.EqualTo(new[] { 8, 4, 3, 9, 7, 6, 5, 2, 1 }));
 
                 var ascending = sut.GetBooksPaged(
                     offset: 0,
@@ -202,7 +205,7 @@ namespace Chaptarr.Core.Test.Books
                     includeUnmonitored: true);
 
                 Assert.That(ascending.Records.Select(book => book.Id),
-                    Is.EqualTo(new[] { 1, 2, 5, 6, 7, 3, 4, 8 }));
+                    Is.EqualTo(new[] { 1, 2, 5, 6, 7, 9, 3, 4, 8 }));
             });
         }
 
@@ -233,7 +236,7 @@ namespace Chaptarr.Core.Test.Books
                     downloaded: null);
 
                 Assert.That(audiobooks.Records.Select(book => book.Id),
-                    Is.EqualTo(new[] { 7, 6 }));
+                    Is.EqualTo(new[] { 9, 7, 6 }));
 
                 var downloadedEbooks = sut.GetBooksPaged(
                     offset: 0,
@@ -336,7 +339,9 @@ namespace Chaptarr.Core.Test.Books
                 CREATE TABLE ""Editions"" (
                     ""Id"" INTEGER PRIMARY KEY,
                     ""BookId"" INTEGER NOT NULL,
-                    ""Monitored"" INTEGER NOT NULL
+                    ""Monitored"" INTEGER NOT NULL,
+                    ""IsEbook"" INTEGER NOT NULL DEFAULT 0,
+                    ""ReleaseDate"" TEXT NULL
                 );
             ");
 
@@ -375,7 +380,8 @@ namespace Chaptarr.Core.Test.Books
                     (5, 10, 'Future Missing', 'future missing', @ebook, 0, 1, @future),
                     (6, 10, 'Paused Audiobook', 'paused audiobook', @audiobook, 1, 0, @past),
                     (7, 20, 'Future-Monitored Audiobook', 'future monitored audiobook', @audiobook, 1, 0, @past),
-                    (8, 30, 'Different Profile Ebook', 'different profile ebook', @ebook, 0, 1, @oldRelease);
+                    (8, 30, 'Different Profile Ebook', 'different profile ebook', @ebook, 0, 1, @oldRelease),
+                    (9, 20, 'Ebook-Dated Audiobook', 'ebook dated audiobook', @audiobook, 1, 0, @oldRelease);
             ", new
             {
                 audiobook = (int)BookMediaType.Audiobook,
@@ -399,6 +405,12 @@ namespace Chaptarr.Core.Test.Books
                     (80, 8, 1),
                     (81, 8, 1);
             ");
+
+            // Book 9 keeps the ebook's old date; its audiobook edition comes out in three days.
+            connection.Execute(@"
+                INSERT INTO ""Editions"" (""Id"", ""BookId"", ""Monitored"", ""IsEbook"", ""ReleaseDate"")
+                VALUES (90, 9, 1, 0, @soon);
+            ", new { soon = DateTime.UtcNow.AddDays(3) });
 
             connection.Execute(@"
                 INSERT INTO ""BookFiles"" (""Id"", ""EditionId"", ""MediaType"", ""Size"", ""Quality"")

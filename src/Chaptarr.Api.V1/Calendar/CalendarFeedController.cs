@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Tags;
+using NzbDrone.Core.Talearr.ReleaseDates;
 
 namespace Chaptarr.Api.V1.Calendar
 {
@@ -81,7 +82,14 @@ namespace Chaptarr.Api.V1.Calendar
             calendar.AddProperty(new CalendarProperty("NAME", calendarName));
             calendar.AddProperty(new CalendarProperty("X-WR-CALNAME", calendarName));
 
-            foreach (var book in books.Where(book => book.ReleaseDate.HasValue).OrderBy(v => v.ReleaseDate.Value))
+            // Talearr: the date the calendar shows (the monitored edition's), and only in the range.
+            var shown = books
+                .Select(book => (Book: book, Date: TalearrReleaseDates.ShownDate(book, book.Editions)))
+                .Where(x => x.Date.HasValue && x.Date.Value >= start.ToUniversalTime() && x.Date.Value <= end.ToUniversalTime())
+                .OrderBy(x => x.Date.Value)
+                .ToList();
+
+            foreach (var (book, shownDate) in shown)
             {
                 if (!authorsById.TryGetValue(book.AuthorId, out var author))
                 {
@@ -111,7 +119,7 @@ namespace Chaptarr.Api.V1.Calendar
                                          ?? string.Empty;
                 occurrence.Categories = book.Genres;
 
-                var releaseDate = DateTime.SpecifyKind(book.ReleaseDate.Value.Date, DateTimeKind.Unspecified);
+                var releaseDate = DateTime.SpecifyKind(shownDate.Value.Date, DateTimeKind.Unspecified);
                 occurrence.Start = new CalDateTime(releaseDate, false);
                 occurrence.End = new CalDateTime(releaseDate.AddDays(1), false);
 

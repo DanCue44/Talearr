@@ -9,6 +9,7 @@ using NzbDrone.Core.Download;
 using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Queue;
+using NzbDrone.Core.Talearr.ReleaseDates;
 
 namespace NzbDrone.Core.Talearr.MissingSearch
 {
@@ -30,6 +31,7 @@ namespace NzbDrone.Core.Talearr.MissingSearch
     {
         private readonly ITalearrMissingSearchSettingsService _settingsService;
         private readonly IBookService _bookService;
+        private readonly IEditionService _editionService;
         private readonly ISearchForReleases _releaseSearchService;
         private readonly IProcessDownloadDecisions _processDownloadDecisions;
         private readonly IQueueService _queueService;
@@ -40,6 +42,7 @@ namespace NzbDrone.Core.Talearr.MissingSearch
                                                     ISearchForReleases releaseSearchService,
                                                     IProcessDownloadDecisions processDownloadDecisions,
                                                     IQueueService queueService,
+                                                    IEditionService editionService,
                                                     Logger logger)
         {
             _settingsService = settingsService;
@@ -47,6 +50,7 @@ namespace NzbDrone.Core.Talearr.MissingSearch
             _releaseSearchService = releaseSearchService;
             _processDownloadDecisions = processDownloadDecisions;
             _queueService = queueService;
+            _editionService = editionService;
             _logger = logger;
         }
 
@@ -153,7 +157,7 @@ namespace NzbDrone.Core.Talearr.MissingSearch
         {
             return GetCandidateBooks()
                 .OrderBy(book => SearchedSinceRelease(book) ? 1 : 0)
-                .ThenByDescending(book => SearchedSinceRelease(book) ? DateTime.MinValue : book.ReleaseDate ?? DateTime.MinValue)
+                .ThenByDescending(book => SearchedSinceRelease(book) ? DateTime.MinValue : ReleasedOn(book) ?? DateTime.MinValue)
                 .ThenBy(book => book.LastSearchTime ?? DateTime.MinValue)
                 .ThenBy(book => book.Id)
                 .Take(limit)
@@ -166,11 +170,11 @@ namespace NzbDrone.Core.Talearr.MissingSearch
             var earliest = now.AddDays(-TalearrMissingSearchSettings.ReleaseDayWindowDays);
 
             return GetCandidateBooks()
-                .Where(book => book.ReleaseDate.HasValue &&
-                               book.ReleaseDate.Value <= now &&
-                               book.ReleaseDate.Value >= earliest &&
+                .Where(book => ReleasedOn(book) is DateTime released &&
+                               released <= now &&
+                               released >= earliest &&
                                !SearchedSinceRelease(book))
-                .OrderByDescending(book => book.ReleaseDate.Value)
+                .OrderByDescending(book => ReleasedOn(book).Value)
                 .ThenBy(book => book.Id)
                 .Take(limit)
                 .ToList();
@@ -183,8 +187,12 @@ namespace NzbDrone.Core.Talearr.MissingSearch
                 return false;
             }
 
-            return !book.ReleaseDate.HasValue || book.LastSearchTime.Value >= book.ReleaseDate.Value;
+            var released = ReleasedOn(book);
+            return !released.HasValue || book.LastSearchTime.Value >= released.Value;
         }
+
+        // Talearr: an audiobook book is out on its audiobook edition's date.
+        private static DateTime? ReleasedOn(Book book) => TalearrReleaseDates.AvailableDate(book);
 
         private List<Book> GetCandidateBooks()
         {
@@ -201,9 +209,37 @@ namespace NzbDrone.Core.Talearr.MissingSearch
 
             targetIds = targetIds.Except(GetQueuedBookIds()).ToList();
 
-            return _bookService.GetExistingBooks(targetIds)
+            var books = _bookService.GetExistingBooks(targetIds)
                 .Where(book => book != null)
                 .ToList();
+
+            LoadAudiobookEditions(books);
+
+            return books;
+        }
+
+        // One query for the editions of every audiobook book, so release dates come
+        // from the audiobook edition without a lookup per book.
+        private void LoadAudiobookEditions(List<Book> books)
+        {
+            var audiobookIds = books
+                .Where(book => book.Id > 0 && book.MediaType == BookMediaType.Audiobook)
+                .Select(book => book.Id)
+                .ToList();
+
+            if (audiobookIds.Count == 0 || _editionService == null)
+            {
+                return;
+            }
+
+            var byBook = (_editionService.GetEditionsByBook(audiobookIds) ?? new List<Edition>())
+                .GroupBy(edition => edition.BookId)
+                .ToDictionary(group => group.Key, group => group.ToList());
+
+            foreach (var book in books.Where(book => book.MediaType == BookMediaType.Audiobook && book.Id > 0))
+            {
+                book.Editions = byBook.TryGetValue(book.Id, out var editions) ? editions : new List<Edition>();
+            }
         }
 
         private HashSet<int> GetQueuedBookIds()

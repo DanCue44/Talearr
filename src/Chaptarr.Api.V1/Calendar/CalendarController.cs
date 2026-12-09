@@ -39,7 +39,15 @@ namespace Chaptarr.Api.V1.Calendar
 
             var resources = MapToResource(_bookService.BooksBetweenDates(startUse, endUse, unmonitored), includeAuthor);
 
-            return resources.OrderBy(e => e.ReleaseDate).ToList();
+            // Talearr: keep only books whose shown date is in the range (the query also
+            // returns books whose monitored edition is, since a book's own date can differ).
+            var rangeStart = startUse.ToUniversalTime();
+            var rangeEnd = endUse.ToUniversalTime();
+
+            return resources
+                .Where(e => e.ReleaseDate.HasValue && e.ReleaseDate.Value >= rangeStart && e.ReleaseDate.Value <= rangeEnd)
+                .OrderBy(e => e.ReleaseDate)
+                .ToList();
         }
     }
 }

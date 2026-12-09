@@ -30,6 +30,7 @@ namespace Chaptarr.Core.Test.Talearr.MissingSearch
         private List<object> _events;
         private TalearrMissingSearchSettingsService _settings;
         private List<Book> _books;
+        private List<Edition> _editions;
         private HashSet<int> _queued;
         private RecordingSearch _search;
         private List<TimeSpan> _delays;
@@ -70,6 +71,12 @@ namespace Chaptarr.Core.Test.Talearr.MissingSearch
                 })
                 .ToList();
             _queued = new HashSet<int>();
+            _editions = new List<Edition>();
+
+            var (editionService, editionFake) = InterfaceFake<IEditionService>.Create();
+            editionFake.On(nameof(IEditionService.GetEditionsByBook), args => args[0] is IEnumerable<int> ids
+                ? _editions.Where(e => ids.Contains(e.BookId)).ToList()
+                : _editions.Where(e => e.BookId == (int)args[0]).ToList());
 
             var (bookService, bookFake) = InterfaceFake<IBookService>.Create();
             bookFake
@@ -82,7 +89,7 @@ namespace Chaptarr.Core.Test.Talearr.MissingSearch
             _search = new RecordingSearch();
             _delays = new List<TimeSpan>();
 
-            _subject = new TalearrScheduledMissingSearchService(_settings, bookService, _search, new NoGrabs(), queue, LogManager.GetCurrentClassLogger())
+            _subject = new TalearrScheduledMissingSearchService(_settings, bookService, _search, new NoGrabs(), queue, editionService, LogManager.GetCurrentClassLogger())
             {
                 Delay = span =>
                 {
@@ -197,6 +204,25 @@ namespace Chaptarr.Core.Test.Talearr.MissingSearch
             _subject.RunReleaseDayAsync(CommandTrigger.Scheduled, DateTime.UtcNow).GetAwaiter().GetResult();
 
             Assert.That(_search.Books, Is.Empty);
+        }
+
+        [Test]
+        public void release_day_search_should_use_the_audiobook_editions_date()
+        {
+            var now = DateTime.UtcNow;
+
+            // 12: the book keeps the ebook's date from months ago, its audiobook came out today.
+            var book = _books.Single(b => b.Id == 12);
+            book.MediaType = BookMediaType.Audiobook;
+            book.ReleaseDate = now.AddDays(-133);
+            book.LastSearchTime = now.AddDays(-20);
+            _editions.Add(new Edition { Id = 467210, BookId = 12, Monitored = true, IsEbook = false, ReleaseDate = now.Date });
+
+            _settings.Save(new TalearrMissingSearchSettings { SearchOnReleaseDay = true, StaggerSeconds = 0 });
+
+            _subject.RunReleaseDayAsync(CommandTrigger.Scheduled, now).GetAwaiter().GetResult();
+
+            Assert.That(_search.Books.Select(b => b.Id), Is.EqualTo(new[] { 12 }));
         }
 
         [Test]

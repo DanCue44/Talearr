@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NLog;
+using NzbDrone.Core.Talearr.ReleaseDates;
 
 namespace NzbDrone.Core.Books
 {
@@ -86,7 +87,7 @@ namespace NzbDrone.Core.Books
                             ToggleBooksMonitoredState(books.Where(e => booksWithFilesIds.Contains(e.Id)), false);
                             _logger.Debug("Unmonitoring released Books without Files");
                             ToggleBooksMonitoredState(
-                                books.Where(e => booksWithoutFilesIds.Contains(e.Id) && e.ReleaseDate <= DateTime.UtcNow),
+                                books.Where(e => booksWithoutFilesIds.Contains(e.Id) && TalearrReleaseDates.IsReleased(e, DateTime.UtcNow)),
                                 false);
                             break;
                         case MonitorTypes.None:

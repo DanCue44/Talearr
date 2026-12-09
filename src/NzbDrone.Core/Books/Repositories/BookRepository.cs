@@ -10,6 +10,7 @@ using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Talearr.AudiobookOnly;
+using NzbDrone.Core.Talearr.ReleaseDates;
 
 namespace NzbDrone.Core.Books
 {
@@ -447,7 +448,9 @@ namespace NzbDrone.Core.Books
                 .LeftJoin<Edition, BookFile>((t, f) => t.Id == f.EditionId)
                 .Where<BookFile>(f => f.Id == null)
                 .Where<Edition>(e => e.Monitored == true)
-                .Where<Book>(a => a.ReleaseDate <= currentTime);
+
+                // Talearr: an audiobook book is out on its audiobook edition's date.
+                .Where(TalearrReleaseDates.ReleasedSql("\"Books\""), TalearrReleaseDates.ReleasedSqlParameters(currentTime));
 
             // Talearr: Audiobook Only leaves ebook rows and audiobook rows with no known
             // audiobook edition out of Wanted Missing and every missing search.
@@ -577,7 +580,11 @@ namespace NzbDrone.Core.Books
 
         public List<Book> BooksBetweenDates(DateTime startDate, DateTime endDate, bool includeUnmonitored)
         {
-            var builder = Builder().Where<Book>(rg => rg.ReleaseDate >= startDate && rg.ReleaseDate <= endDate);
+            // Talearr: also books whose monitored edition falls in the range (an audiobook
+            // book often keeps the ebook's date); the calendar then keeps only the books
+            // whose shown date is in the range.
+            var builder = Builder().Where(@"((""Books"".""ReleaseDate"" >= @calendarStart AND ""Books"".""ReleaseDate"" <= @calendarEnd) OR EXISTS (SELECT 1 FROM ""Editions"" calendar_e WHERE calendar_e.""BookId"" = ""Books"".""Id"" AND calendar_e.""Monitored"" = @calendarMonitored AND calendar_e.""ReleaseDate"" >= @calendarStart AND calendar_e.""ReleaseDate"" <= @calendarEnd))",
+                new { calendarStart = startDate, calendarEnd = endDate, calendarMonitored = true });
 
             if (!includeUnmonitored)
             {
@@ -907,8 +914,8 @@ namespace NzbDrone.Core.Books
 
             if (wanted == true)
             {
-                whereConditions.Add("b.\"ReleaseDate\" <= @wantedCutoff");
-                parameters.Add("wantedCutoff", DateTime.UtcNow);
+                whereConditions.Add(TalearrReleaseDates.ReleasedSql("b"));
+                parameters.AddDynamicParams(TalearrReleaseDates.ReleasedSqlParameters(DateTime.UtcNow));
             }
 
             if (AudiobookOnly)
@@ -1100,7 +1107,7 @@ namespace NzbDrone.Core.Books
 
             if (wanted == true)
             {
-                builder.Where($@"""{tableName}"".""ReleaseDate"" <= @wantedCutoff", new { wantedCutoff = DateTime.UtcNow });
+                builder.Where(TalearrReleaseDates.ReleasedSql($@"""{tableName}"""), TalearrReleaseDates.ReleasedSqlParameters(DateTime.UtcNow));
             }
 
             ApplyAudiobookOnlyVisibility(builder, $@"""{tableName}""");

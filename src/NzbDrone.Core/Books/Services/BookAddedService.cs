@@ -8,6 +8,7 @@ using NzbDrone.Core.Books.Events;
 using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.Talearr.ReleaseDates;
 
 namespace NzbDrone.Core.Books
 {
@@ -78,7 +79,8 @@ namespace NzbDrone.Core.Books
                     return;
                 }
 
-                var previouslyReleased = message.Added.Where(a => a.ReleaseDate.HasValue && a.ReleaseDate.Value.Before(DateTime.UtcNow.AddDays(1)) && a.IsMonitoredWithAuthor()).ToList();
+                // Talearr: an audiobook book is out on its audiobook edition's date.
+                var previouslyReleased = message.Added.Where(a => TalearrReleaseDates.AvailableDate(a) is DateTime released && released.Before(DateTime.UtcNow.AddDays(1)) && a.IsMonitoredWithAuthor()).ToList();
 
                 if (previouslyReleased.Empty())
                 {
