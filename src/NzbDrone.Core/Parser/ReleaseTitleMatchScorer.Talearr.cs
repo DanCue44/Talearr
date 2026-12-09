@@ -177,6 +177,18 @@ namespace NzbDrone.Core.Parser
                 }
 
                 var tokens = Tokenize(text);
+
+                // "The Primal Hunter 16" is released as "The Primal Hunter Book 16".
+                if (tokens.Count >= 3 && tokens[^1].All(char.IsDigit) && !TalearrPositionMarkers.Contains(tokens[^2]))
+                {
+                    var withMarker = string.Join(" ", tokens.Take(tokens.Count - 1).Append("book").Append(tokens[^1]));
+                    yield return (withMarker, dropped);
+
+                    if (TalearrArticles.Contains(tokens[0]))
+                    {
+                        yield return (string.Join(" ", withMarker.Split(' ').Skip(1)), dropped);
+                    }
+                }
                 if (tokens.Count >= 2 && TalearrArticles.Contains(tokens[0]))
                 {
                     var rest = string.Join(" ", tokens.Skip(1));
