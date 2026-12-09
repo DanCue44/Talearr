@@ -124,6 +124,7 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
 
             var ebookFiles = (files ?? Enumerable.Empty<BookFile>())
                 .Where(IsEbook)
+                .Where(f => settings.IncludesFile(f.Path))
                 .GroupBy(f => f.Path, StringComparer.Ordinal)
                 .Select(g => g.First())
                 .ToList();
@@ -136,7 +137,7 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
             if (!Directory.Exists(settings.Path.Trim()))
             {
                 var error = $"Reader hand-off folder '{settings.Path}' does not exist";
-                ebookFiles.ForEach(f => RecordFailure(f, error));
+                ebookFiles.ForEach(f => RecordFailure(f, settings.Target, error));
                 AnnounceChanges();
                 throw new DirectoryNotFoundException(error);
             }
@@ -161,12 +162,12 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
                 if (!File.Exists(source))
                 {
                     _logger.Warn("Talearr: reader hand-off skipped '{0}': the imported file is missing", source);
-                    RecordFailure(file, "The library file is missing");
+                    RecordFailure(file, settings.Target, "The library file is missing");
                     continue;
                 }
 
                 var size = new FileInfo(source).Length;
-                var previous = file.Id > 0 ? _store?.Get(file.Id) : null;
+                var previous = file.Id > 0 ? _store?.Get(file.Id, settings.Target) : null;
 
                 if (!force && previous != null && previous.IsDeliveredCopyOf(source, size))
                 {
@@ -180,14 +181,14 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
                     if (destination != null)
                     {
                         written.Add(destination);
-                        RecordDelivery(file, size, destination);
+                        RecordDelivery(file, settings.Target, size, destination);
                         _logger.Info("Talearr: handed '{0}' to the reader folder as '{1}'", Path.GetFileName(source), destination);
                     }
                 }
                 catch (Exception ex)
                 {
                     _logger.Warn(ex, "Talearr: reader hand-off of '{0}' failed", Path.GetFileName(source));
-                    RecordFailure(file, ex.Message, previous);
+                    RecordFailure(file, settings.Target, ex.Message, previous);
                 }
             }
 
@@ -241,7 +242,7 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
             return Path.Combine(folder, $"{stem} ({Guid.NewGuid():N}){extension}");
         }
 
-        private void RecordDelivery(BookFile file, long size, string destination)
+        private void RecordDelivery(BookFile file, int target, long size, string destination)
         {
             if (_store == null || file.Id <= 0)
             {
@@ -251,6 +252,7 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
             _store.Save(new TalearrReaderHandoffDelivery
             {
                 BookFileId = file.Id,
+                Target = target,
                 BookId = BookIdOf(file),
                 SourcePath = file.Path,
                 SourceSize = size,
@@ -261,18 +263,19 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
             });
         }
 
-        private void RecordFailure(BookFile file, string error, TalearrReaderHandoffDelivery previous = null)
+        private void RecordFailure(BookFile file, int target, string error, TalearrReaderHandoffDelivery previous = null)
         {
             if (_store == null || file == null || file.Id <= 0)
             {
                 return;
             }
 
-            previous ??= _store.Get(file.Id);
+            previous ??= _store.Get(file.Id, target);
 
             _store.Save(new TalearrReaderHandoffDelivery
             {
                 BookFileId = file.Id,
+                Target = target,
                 BookId = BookIdOf(file) is var bookId && bookId > 0 ? bookId : previous?.BookId ?? 0,
                 SourcePath = file.Path,
                 SourceSize = previous?.SourceSize ?? 0,

@@ -10,6 +10,8 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
     public sealed class TalearrReaderHandoffFailure
     {
         public int BookFileId { get; set; }
+        public int Target { get; set; }
+        public string Folder { get; set; }
         public int BookId { get; set; }
         public string Title { get; set; }
         public string FileName { get; set; }
@@ -41,21 +43,21 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
     {
         private readonly ITalearrReaderHandoffStore _store;
         private readonly ITalearrReaderHandoffService _handoffService;
-        private readonly ITalearrReaderHandoffSettingsService _settingsService;
+        private readonly ITalearrReaderFolders _folders;
         private readonly IMediaFileService _mediaFileService;
         private readonly IBookService _bookService;
         private readonly Logger _logger;
 
         public TalearrReaderHandoffRetryService(ITalearrReaderHandoffStore store,
                                                 ITalearrReaderHandoffService handoffService,
-                                                ITalearrReaderHandoffSettingsService settingsService,
+                                                ITalearrReaderFolders folders,
                                                 IMediaFileService mediaFileService,
                                                 IBookService bookService,
                                                 Logger logger)
         {
             _store = store;
             _handoffService = handoffService;
-            _settingsService = settingsService;
+            _folders = folders;
             _mediaFileService = mediaFileService;
             _bookService = bookService;
             _logger = logger;
@@ -66,6 +68,8 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
             return _store.GetFailed().Select(f => new TalearrReaderHandoffFailure
             {
                 BookFileId = f.BookFileId,
+                Target = f.Target,
+                Folder = _folders.ForTarget(f.Target)?.Path,
                 BookId = f.BookId,
                 Title = TitleOf(f.BookId),
                 FileName = System.IO.Path.GetFileName(f.SourcePath),
@@ -78,15 +82,15 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
         public TalearrReaderHandoffRetryResult RetryFailed()
         {
             var result = new TalearrReaderHandoffRetryResult();
-            var settings = _settingsService.Get();
-
             foreach (var failure in _store.GetFailed())
             {
                 var file = FindFile(failure.BookFileId);
+                var settings = _folders.ForTarget(failure.Target);
 
-                if (file == null)
+                // The library file or the folder (a deleted or switched off connection) is gone.
+                if (file == null || settings == null)
                 {
-                    _store.Remove(failure.BookFileId);
+                    _store.Remove(failure.BookFileId, failure.Target);
                     result.Removed++;
                     continue;
                 }
@@ -106,7 +110,12 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
 
             if (files.Count > 0)
             {
-                Send(files[0].Author ?? _bookService.GetBook(bookId)?.Author, files, _settingsService.Get(), result);
+                var author = files[0].Author ?? _bookService.GetBook(bookId)?.Author;
+
+                foreach (var settings in _folders.Active())
+                {
+                    Send(author, files, settings, result);
+                }
             }
 
             return result;

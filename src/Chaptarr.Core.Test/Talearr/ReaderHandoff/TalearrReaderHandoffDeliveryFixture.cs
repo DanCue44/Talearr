@@ -82,7 +82,7 @@ namespace Chaptarr.Core.Test.Talearr.ReaderHandoff
 
             Assert.That(written, Is.Empty);
             Assert.That(WatchFiles(), Is.Empty);
-            Assert.That(_store.Get(41).State, Is.EqualTo(TalearrReaderHandoffStates.Delivered));
+            Assert.That(_store.Get(41, 0).State, Is.EqualTo(TalearrReaderHandoffStates.Delivered));
         }
 
         [Test]
@@ -163,7 +163,7 @@ namespace Chaptarr.Core.Test.Talearr.ReaderHandoff
             _service.HandOff(_author, new[] { file }, Settings(), force: true);
 
             Assert.That(_store.GetFailed(), Is.Empty);
-            Assert.That(_store.Get(60).State, Is.EqualTo(TalearrReaderHandoffStates.Delivered));
+            Assert.That(_store.Get(60, 0).State, Is.EqualTo(TalearrReaderHandoffStates.Delivered));
         }
 
         [Test]

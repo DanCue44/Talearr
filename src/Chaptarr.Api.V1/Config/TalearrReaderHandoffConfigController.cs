@@ -32,6 +32,8 @@ namespace Chaptarr.Api.V1.Config
     public class TalearrReaderHandoffFailureResource
     {
         public int BookFileId { get; set; }
+        public int Target { get; set; }
+        public string Folder { get; set; }
         public int BookId { get; set; }
         public string Title { get; set; }
         public string FileName { get; set; }
@@ -109,6 +111,8 @@ namespace Chaptarr.Api.V1.Config
             return _retryService.GetFailures().ConvertAll(f => new TalearrReaderHandoffFailureResource
             {
                 BookFileId = f.BookFileId,
+                Target = f.Target,
+                Folder = f.Folder,
                 BookId = f.BookId,
                 Title = f.Title,
                 FileName = f.FileName,

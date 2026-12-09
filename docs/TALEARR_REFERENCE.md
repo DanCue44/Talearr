@@ -302,32 +302,42 @@ Storage: `talearr.soulseek.*` rows in the `Config` table. Not a download client 
 provider and no new download protocol value, so a rollback deletes nothing and History,
 Blocklist and pending releases only ever hold values Chaptarr knows.
 
-## Reader hand-off
+## Reader folder
 
-Add **Calibre-Web Automated** under **Settings > Connect**, enable **On Release Import**,
-and select the CWA ingest folder as Talearr sees it. **Formats** defaults to EPUB. You can also
-select PDF, KEPUB, MOBI, AZW and AZW3 for future imports. Either EPUB or KEPUB delivers
-files ending in `.kepub.epub`. CWA's **Retained Formats** setting controls which originals
-CWA keeps after conversion. Use **Test** to check write access.
-Talearr keeps the library file and remembers which ebooks it has copied
-to each ingest folder, including after CWA removes them. Use only one delivery method for a
-given CWA folder if you also configure Reader hand-off below.
+A **Reader Folder** connection (Settings > Connect) copies each ebook imported from a download to a
+folder a reader app watches, for example the ingest folder of Calibre-Web Automated. Add one per
+folder; each keeps its own options and its own record of what it sent. (#11; the connection was
+first built by @TuSKan as a Calibre-Web Automated connector.)
 
-Settings > Conversion > **Reader hand-off** (off by default) copies each ebook imported from a
-download to a watch folder, for example the ingest folder of Calibre-Web-Automated:
-
-- Always a copy: the library file is never moved or changed. Audiobooks are skipped, and so
-  are disk scans and manual imports of files without a download.
-- **Author subfolder** (off) puts each copy under a folder named after the author.
-- **Convert EPUB to KEPUB** (off) converts the copy for Kobo with
+- Turn on **On Release Import**, and **On Upgrade** to send upgraded files too. Tags limit a
+  folder to some authors, as with any connection.
+- **Folder**: the watched folder as Talearr sees it, outside the library. **Test** checks that
+  it exists and is writable, and that kepubify is installed when KEPUB conversion is on.
+- **Formats** (EPUB by default): PDF, KEPUB, MOBI, AZW and AZW3 can be added. Files ending in
+  `.kepub.epub` match either EPUB or KEPUB. Calibre-Web Automated's **Retained Formats** setting
+  decides which originals it keeps after its own conversion.
+- **Author Folder** (off) puts each copy under a folder named after the author.
+- **Convert to KEPUB** (off) converts EPUB copies for Kobo with
   [kepubify](https://pgaskin.net/kepubify/) when it is on PATH in the container (not bundled).
   Without it, or if a conversion fails, the plain EPUB is copied and System > Status warns.
-- Files are written under a hidden `.part` name and renamed when complete, so a watcher never
-  picks up half a file. **Test** checks that the folder exists and is writable.
-- **API**: `GET|PUT /api/v1/config/talearrreaderhandoff`, `POST .../test`.
+- Always a copy: the library file is never moved or changed. Audiobooks are skipped, and so are
+  disk scans and manual imports of files without a download.
+- Each file is sent once per folder: a repeated import does not send it again, even after the
+  reader removed its copy, but a changed file (an upgrade) is sent. A copy never replaces a
+  different book with the same name. Files are written under a hidden `.part` name and renamed
+  when complete, so a watcher never picks up half a file.
+- Failed copies are listed in Settings > Conversion > **Reader folder deliveries** with a
+  **Retry failed copies** button, and System > Status warns while any are left.
+- **API**: `GET /api/v1/config/talearrreaderhandoff/failures`, `POST .../retry`,
+  `POST .../resend/{bookId}` (sends a book's ebooks to every reader folder again).
 
-Storage: `talearr.readerhandoff.*` rows in the `Config` table. Not a connection type, so a
-rollback to Chaptarr only stops the copies.
+Storage: a `ReaderFolder` row in the `Notifications` table; the delivery records are in
+talearr.db (`ReaderHandoffDeliveries`, one row per library file and folder). A rollback to
+Chaptarr drops the unknown connection, so the copies stop.
+
+The **Reader hand-off** setting that used to be in Settings > Conversion became a Reader Folder
+connection on the first start of 0.18.81 (same folder, author folder and KEPUB options, every
+ebook format, upgrades on). Books it already sent are not sent again.
 
 ## Ebook formats
 

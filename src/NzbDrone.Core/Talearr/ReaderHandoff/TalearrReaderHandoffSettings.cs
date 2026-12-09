@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using NLog;
 using NzbDrone.Common.Messaging;
 using NzbDrone.Core.Configuration;
@@ -22,9 +24,38 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
         // Convert EPUB copies to KEPUB with kepubify (the library file is never changed).
         public bool ConvertToKepub { get; set; }
 
+        // The Reader folder connection these settings belong to (0 = the old Reader hand-off setting).
+        // Each folder keeps its own delivery records.
+        public int Target { get; set; }
+
+        // Ebook formats to copy (TalearrReaderFormat values). Null copies every ebook format.
+        public IEnumerable<int> Formats { get; set; }
+
         public static TalearrReaderHandoffSettings Default => new TalearrReaderHandoffSettings();
 
         public bool IsActive => Enabled && !string.IsNullOrWhiteSpace(Path);
+
+        public bool IncludesFile(string path)
+        {
+            if (Formats == null)
+            {
+                return true;
+            }
+
+            var formats = Formats.ToList();
+
+            return System.IO.Path.GetExtension(path ?? string.Empty).ToLowerInvariant() switch
+            {
+                ".epub" => formats.Contains((int)TalearrReaderFormat.EPUB) ||
+                           (path.EndsWith(".kepub.epub", StringComparison.OrdinalIgnoreCase) && formats.Contains((int)TalearrReaderFormat.KEPUB)),
+                ".pdf" => formats.Contains((int)TalearrReaderFormat.PDF),
+                ".kepub" => formats.Contains((int)TalearrReaderFormat.KEPUB),
+                ".mobi" => formats.Contains((int)TalearrReaderFormat.MOBI),
+                ".azw" => formats.Contains((int)TalearrReaderFormat.AZW),
+                ".azw3" => formats.Contains((int)TalearrReaderFormat.AZW3),
+                _ => false
+            };
+        }
 
         public TalearrReaderHandoffSettings Clone()
         {
@@ -33,9 +64,22 @@ namespace NzbDrone.Core.Talearr.ReaderHandoff
                 Enabled = Enabled,
                 Path = Path ?? string.Empty,
                 AuthorFolder = AuthorFolder,
-                ConvertToKepub = ConvertToKepub
+                ConvertToKepub = ConvertToKepub,
+                Target = Target,
+                Formats = Formats?.ToList()
             };
         }
+    }
+
+    // Ebook formats a Reader folder connection can copy.
+    public enum TalearrReaderFormat
+    {
+        EPUB = 1,
+        PDF = 2,
+        KEPUB = 3,
+        MOBI = 4,
+        AZW = 5,
+        AZW3 = 6
     }
 
     public class TalearrReaderHandoffSettingsChangedEvent : IEvent

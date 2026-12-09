@@ -390,6 +390,31 @@ CREATE TABLE IF NOT EXISTS RemovedSeries (
     ProviderIds TEXT NOT NULL,
     RemovedAt   TEXT NOT NULL
 );
+",
+
+            // 18: reader folders are Connect entries, one row per library file and folder. Target is
+            // the connection id (0 = the old Reader hand-off setting until it moves to Connect).
+            @"
+CREATE TABLE ReaderHandoffDeliveries_new (
+    BookFileId    INTEGER NOT NULL,
+    Target        INTEGER NOT NULL DEFAULT 0,
+    BookId        INTEGER NOT NULL,
+    SourcePath    TEXT NOT NULL,
+    SourceSize    INTEGER NOT NULL DEFAULT 0,
+    DeliveredPath TEXT,
+    State         TEXT NOT NULL,
+    Attempts      INTEGER NOT NULL DEFAULT 0,
+    LastError     TEXT,
+    UpdatedAt     TEXT NOT NULL,
+    PRIMARY KEY (BookFileId, Target)
+);
+
+INSERT INTO ReaderHandoffDeliveries_new (BookFileId, Target, BookId, SourcePath, SourceSize, DeliveredPath, State, Attempts, LastError, UpdatedAt)
+SELECT BookFileId, 0, BookId, SourcePath, SourceSize, DeliveredPath, State, Attempts, LastError, UpdatedAt FROM ReaderHandoffDeliveries;
+
+DROP TABLE ReaderHandoffDeliveries;
+ALTER TABLE ReaderHandoffDeliveries_new RENAME TO ReaderHandoffDeliveries;
+CREATE INDEX IF NOT EXISTS IX_ReaderHandoffDeliveries_State ON ReaderHandoffDeliveries (State);
 "
         };
 

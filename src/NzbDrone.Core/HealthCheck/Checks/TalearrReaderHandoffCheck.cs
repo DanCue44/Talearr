@@ -1,4 +1,7 @@
 using System.IO;
+using System.Linq;
+using NzbDrone.Core.Notifications;
+using NzbDrone.Core.ThingiProvider.Events;
 using NzbDrone.Core.Localization;
 using NzbDrone.Core.Talearr.ReaderHandoff;
 
@@ -9,32 +12,34 @@ namespace NzbDrone.Core.HealthCheck.Checks
     // English text on purpose: it is Talearr-only and stays out of the shared translation files.
     [CheckOn(typeof(TalearrReaderHandoffSettingsChangedEvent))]
     [CheckOn(typeof(TalearrReaderHandoffDeliveriesChangedEvent))]
+    [CheckOn(typeof(ProviderUpdatedEvent<INotification>))]
+    [CheckOn(typeof(ProviderDeletedEvent<INotification>))]
     public class TalearrReaderHandoffCheck : HealthCheckBase
     {
-        private readonly ITalearrReaderHandoffSettingsService _settingsService;
+        private readonly ITalearrReaderFolders _folders;
         private readonly ITalearrKepubify _kepubify;
         private readonly ITalearrReaderHandoffStore _store;
 
-        public TalearrReaderHandoffCheck(ITalearrReaderHandoffSettingsService settingsService,
+        public TalearrReaderHandoffCheck(ITalearrReaderFolders folders,
                                          ITalearrKepubify kepubify,
                                          ILocalizationService localizationService,
                                          ITalearrReaderHandoffStore store = null)
             : base(localizationService)
         {
-            _settingsService = settingsService;
+            _folders = folders;
             _kepubify = kepubify;
             _store = store;
         }
 
         public override HealthCheck Check()
         {
-            var settings = _settingsService.Get();
-            var message = GetMessage(settings, Directory.Exists, () => _kepubify.FindExecutable() != null) ??
-                          GetFailedMessage(settings, _store?.GetFailed().Count ?? 0);
+            var folders = _folders.Active();
+            var message = folders.Select(f => GetMessage(f, Directory.Exists, () => _kepubify.FindExecutable() != null)).FirstOrDefault(m => m != null) ??
+                          GetFailedMessage(folders.FirstOrDefault(), _store?.GetFailed().Count(f => folders.Any(a => a.Target == f.Target)) ?? 0);
 
             return message == null
                 ? new HealthCheck(GetType())
-                : new HealthCheck(GetType(), HealthCheckResult.Warning, message, "#reader-hand-off");
+                : new HealthCheck(GetType(), HealthCheckResult.Warning, message, "#reader-folder");
         }
 
         public static string GetMessage(TalearrReaderHandoffSettings settings, System.Func<string, bool> folderExists, System.Func<bool> kepubifyInstalled)
@@ -46,12 +51,12 @@ namespace NzbDrone.Core.HealthCheck.Checks
 
             if (!folderExists(settings.Path.Trim()))
             {
-                return $"Reader hand-off folder '{settings.Path}' does not exist, so imported ebooks are not copied to it. Check the path and the container's volume mappings in Settings > Conversion.";
+                return $"Reader folder '{settings.Path}' does not exist, so imported ebooks are not copied to it. Check the path in Settings > Connect and the container's volume mappings.";
             }
 
             if (settings.ConvertToKepub && !kepubifyInstalled())
             {
-                return "Reader hand-off: Convert to KEPUB is on but kepubify was not found on PATH, so EPUBs are copied unconverted. Install kepubify in the container or turn the option off.";
+                return "Reader folder: Convert to KEPUB is on but kepubify was not found on PATH, so EPUBs are copied unconverted. Install kepubify in the container or turn the option off.";
             }
 
             return null;
@@ -65,8 +70,8 @@ namespace NzbDrone.Core.HealthCheck.Checks
             }
 
             return failedCount == 1
-                ? "Reader hand-off: 1 ebook could not be copied to the reader folder. Retry it in Settings > Conversion."
-                : $"Reader hand-off: {failedCount} ebooks could not be copied to the reader folder. Retry them in Settings > Conversion.";
+                ? "Reader folder: 1 ebook could not be copied. Retry it in Settings > Conversion > Reader folder deliveries."
+                : $"Reader folder: {failedCount} ebooks could not be copied. Retry them in Settings > Conversion > Reader folder deliveries.";
         }
     }
 }
