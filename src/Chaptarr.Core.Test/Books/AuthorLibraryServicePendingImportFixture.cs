@@ -9,6 +9,7 @@ using NzbDrone.Core.Books.Services;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.BookInfo;
+using NzbDrone.Core.Talearr.Metadata.Source;
 
 namespace Chaptarr.Core.Test.Books
 {
@@ -20,6 +21,17 @@ namespace Chaptarr.Core.Test.Books
             public Author GetAuthorInfo(string chaptarrId, bool useCache = true)
             {
                 throw new AuthorNotFoundException(chaptarrId);
+            }
+
+            public RefreshResult RefreshAuthorInfo(string authorId, string etag = null, bool forceRefresh = false, string expectedPublishedETag = null, bool bypassEtag = false) => throw new NotImplementedException();
+        }
+
+        private sealed class StubAuthorInfoOverBudget : IProvideAuthorInfo
+        {
+            public Author GetAuthorInfo(string chaptarrId, bool useCache = true)
+            {
+                var budget = new TalearrHardcoverBudgetException("Hardcover has {0} requests left today; Talearr keeps the last {1} for search and lists", 199, 200);
+                throw new BookInfoException("Hardcover: " + budget.Message, budget);
             }
 
             public RefreshResult RefreshAuthorInfo(string authorId, string etag = null, bool forceRefresh = false, string expectedPublishedETag = null, bool bypassEtag = false) => throw new NotImplementedException();
@@ -124,6 +136,58 @@ namespace Chaptarr.Core.Test.Books
             var author = await svc.AddAuthorAsync(providerId, config);
 
             Assert.That(author.Id, Is.EqualTo(-pending.Id));
+        }
+
+        private static AuthorLibraryService CreateService(IProvideAuthorInfo authorInfo, IPendingAuthorImportService pending)
+        {
+            return new AuthorLibraryService(
+                authorService: new StubAuthorService(),
+                authorInfo: authorInfo,
+                bookService: null,
+                refreshSeriesService: null,
+                editionService: null,
+                narratorLinkService: null,
+                metadataProfileService: null,
+                qualityProfileService: new TestQualityProfileService(),
+                authorPathBuilder: null,
+                rootFolderService: null,
+                commandQueueManager: null,
+                eventAggregator: null,
+                pendingImportService: pending,
+                mainDatabase: null,
+                importListExclusionService: null,
+                editionMetadataProfileFilter: new EditionMetadataProfileFilter(new TestTermMatcherService()),
+                syncMetadataService: null,
+                logger: LogManager.GetCurrentClassLogger());
+        }
+
+        [Test]
+        public async Task should_queue_requested_author_when_hardcover_daily_reserve_is_reached()
+        {
+            var svc = CreateService(new StubAuthorInfoOverBudget(), new StubPendingAuthorImportService(enqueueResult: 77, byProviderId: null));
+            var config = new MonitoringConfig { QueueIfUnavailable = true, RequestedBy = "Allseerr", AuthorName = "Michael Todd", CreateAudiobook = true };
+
+            var author = await svc.AddAuthorAsync("gr:21456734", config);
+
+            Assert.That(author.Id, Is.EqualTo(-77));
+        }
+
+        [Test]
+        public void should_not_requeue_when_hardcover_daily_reserve_is_reached_while_processing_the_queue()
+        {
+            var svc = CreateService(new StubAuthorInfoOverBudget(), new StubPendingAuthorImportService(enqueueResult: 77, byProviderId: null));
+            var config = new MonitoringConfig { QueueIfUnavailable = true, IsFromQueue = true, AuthorName = "Michael Todd", CreateAudiobook = true };
+
+            Assert.ThrowsAsync<BookInfoException>(() => svc.AddAuthorAsync("gr:21456734", config));
+        }
+
+        [Test]
+        public void should_still_fail_when_hardcover_daily_reserve_is_reached_and_queueing_is_off()
+        {
+            var svc = CreateService(new StubAuthorInfoOverBudget(), new StubPendingAuthorImportService(enqueueResult: 77, byProviderId: null));
+            var config = new MonitoringConfig { QueueIfUnavailable = false, AuthorName = "Michael Todd", CreateAudiobook = true };
+
+            Assert.ThrowsAsync<BookInfoException>(() => svc.AddAuthorAsync("gr:21456734", config));
         }
     }
 }

@@ -480,19 +480,21 @@ namespace NzbDrone.Core.Books.Services
                     author?.Books?.Count ?? 0,
                     author?.Books?.Sum(b => b.Editions?.Count ?? 0) ?? 0);
             }
-            catch (AuthorNotFoundException)
+            // Talearr: Hardcover's daily request reserve is "not available yet" too: a requested
+            // book waits in the pending queue instead of failing the request.
+            catch (Exception unavailable) when (unavailable is AuthorNotFoundException || unavailable.GetBaseException() is TalearrHardcoverBudgetException)
             {
                 // Don't re-queue if we're already processing from the queue
                 if (config?.IsFromQueue == true)
                 {
-                    _logger.Debug("Author {0} not found while processing from queue, not re-queuing", providerId);
+                    _logger.Debug("Author {0} not available while processing from queue, not re-queuing", providerId);
                     throw;
                 }
 
                 // Queue if configured to do so
                 if (config?.QueueIfUnavailable == true)
                 {
-                    _logger.Info("Author {0} not available on metadata server, queuing for later import", providerId);
+                    _logger.Info("Author {0} not available on metadata server ({1}), queuing for later import", providerId, unavailable.GetBaseException().Message);
 
                         var pendingId = await _pendingImportService.EnqueueAsync(
                             providerId,
