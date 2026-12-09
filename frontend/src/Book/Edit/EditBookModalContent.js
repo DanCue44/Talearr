@@ -6,13 +6,11 @@ import FormInputGroup from 'Components/Form/FormInputGroup';
 import FormLabel from 'Components/Form/FormLabel';
 import Button from 'Components/Link/Button';
 import SpinnerButton from 'Components/Link/SpinnerButton';
-import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import ModalBody from 'Components/Modal/ModalBody';
 import ModalContent from 'Components/Modal/ModalContent';
 import ModalFooter from 'Components/Modal/ModalFooter';
 import ModalHeader from 'Components/Modal/ModalHeader';
 import { inputTypes } from 'Helpers/Props';
-import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
 
 class EditBookModalContent extends Component {
@@ -38,9 +36,6 @@ class EditBookModalContent extends Component {
       authorName,
       statistics,
       item,
-      isFetching,
-      isPopulated,
-      error,
       isSaving,
       talearrTags,
       talearrSeriesOptions,
@@ -73,7 +68,6 @@ class EditBookModalContent extends Component {
         value: option.position ? `${option.title} #${option.position}` : option.title
       }))
     ];
-    const errorMessage = getErrorMessage(error, 'Unable to load editions');
 
     // Talearr: an optional display title for this book's pages and file names. Searches try the metadata title first, then this one.
     const metadataTitle = talearrTitleDetails ? talearrTitleDetails.metadataTitle : '';
@@ -183,17 +177,7 @@ class EditBookModalContent extends Component {
             }
 
             {
-              isFetching &&
-                <LoadingIndicator />
-            }
-
-            {
-              error &&
-                <div>{errorMessage}</div>
-            }
-
-            {
-              isPopulated && !isFetching && !!editions.value.length &&
+              !!editions.value.length &&
                 <FormGroup>
                   <FormLabel>
                     {translate('Edition')}
@@ -238,9 +222,6 @@ EditBookModalContent.propTypes = {
   authorName: PropTypes.string.isRequired,
   statistics: PropTypes.object.isRequired,
   item: PropTypes.object.isRequired,
-  isFetching: PropTypes.bool.isRequired,
-  error: PropTypes.object,
-  isPopulated: PropTypes.bool.isRequired,
   isSaving: PropTypes.bool.isRequired,
   talearrTags: PropTypes.arrayOf(PropTypes.number).isRequired,
   talearrSeriesOptions: PropTypes.arrayOf(PropTypes.object).isRequired,
