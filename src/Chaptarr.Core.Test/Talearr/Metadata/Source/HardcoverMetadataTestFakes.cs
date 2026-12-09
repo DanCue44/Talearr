@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NLog;
 using NzbDrone.Common.Http;
+using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Talearr.Metadata.Source;
 
 namespace Chaptarr.Core.Test.Talearr.Metadata.Source
@@ -157,7 +158,7 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
 
     internal static class HardcoverClient
     {
-        public static TalearrHardcoverMetadataClient Create(IHttpClient http, out List<TimeSpan> sleeps)
+        public static TalearrHardcoverMetadataClient Create(IHttpClient http, out List<TimeSpan> sleeps, IConfigService config = null)
         {
             var slept = new List<TimeSpan>();
             sleeps = slept;
@@ -171,7 +172,7 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
             }, burst: 5, refillInterval: TimeSpan.FromMilliseconds(1100));
 
             return new TalearrHardcoverMetadataClient(http,
-                global::Chaptarr.Core.Test.Talearr.MetadataFallback.HardcoverConfigProxy.Create(),
+                config ?? global::Chaptarr.Core.Test.Talearr.MetadataFallback.HardcoverConfigProxy.Create(),
                 LogManager.GetLogger("hardcover-test"),
                 limiter,
                 () => now);

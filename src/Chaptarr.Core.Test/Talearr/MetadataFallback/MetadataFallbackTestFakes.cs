@@ -161,6 +161,7 @@ namespace Chaptarr.Core.Test.Talearr.MetadataFallback
     internal class HardcoverConfigProxy : DispatchProxy
     {
         public bool Enabled { get; set; } = true;
+        public int DailyReserve { get; set; } = ConfigService.DefaultHardcoverDailyReserve;
 
         protected override object Invoke(MethodInfo targetMethod, object[] args)
         {
@@ -172,6 +173,11 @@ namespace Chaptarr.Core.Test.Talearr.MetadataFallback
                     return Enabled;
                 case "get_HardcoverApiToken":
                     return Enabled ? "token" : null;
+                case "get_HardcoverDailyReserve":
+                    return DailyReserve;
+                case "set_HardcoverDailyReserve":
+                    DailyReserve = (int)args[0];
+                    return null;
             }
 
             var returnType = targetMethod?.ReturnType;

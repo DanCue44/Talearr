@@ -842,6 +842,8 @@
   "HardcoverApiKeyPlaceholder": "Paste your Hardcover API key here",
   "HardcoverApiSettingsLinkText": "Hardcover's API settings",
   "HardcoverConnectIntro": "Connect Hardcover so Chaptarr can sync shelves and metadata.",
+  "HardcoverDailyReserve": "Daily request reserve",
+  "HardcoverDailyReserveHelpText": "Keep this many daily requests for search and lists. Book adds and catalog refreshes pause when the remaining count reaches this value. Set to 0 to use the full daily quota.",
   "HardcoverGetApiKeyFrom": "Get your API key from",
   "HardlinkCopyFiles": "Hardlink/Copy Files",
   "HasMonitoredBooksNoMonitoredBooksForThisAuthor": "No monitored books for this author",

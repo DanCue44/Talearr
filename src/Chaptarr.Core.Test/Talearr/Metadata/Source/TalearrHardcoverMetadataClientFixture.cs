@@ -211,7 +211,7 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
             var http = new ScriptedHttpClient(request =>
             {
                 var headers = new HttpHeader();
-                headers.Add("RateLimit", $@"""Free"";r=9;t=0, ""daily"";r={TalearrHardcoverMetadataClient.DailyReserve};t=500");
+                headers.Add("RateLimit", @"""Free"";r=9;t=0, ""daily"";r=200;t=500");
                 return HardcoverFixtures.Ok(request, HardcoverFixtures.Responder()(request).Content, headers);
             });
 
@@ -219,6 +219,74 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
 
             Assert.Throws<TalearrHardcoverBudgetException>(() => client.GetAuthorCatalog(HardcoverFixtures.AuthorId));
             Assert.That(http.Requests.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void lowering_the_reserve_allows_a_blocked_catalog_to_load_immediately()
+        {
+            var headers = new HttpHeader();
+            headers.Add("RateLimit", @"""daily"";r=172;t=500");
+            var respond = HardcoverFixtures.Responder();
+            var http = new ScriptedHttpClient(request => HardcoverFixtures.Ok(request, respond(request).Content, headers));
+            var config = global::Chaptarr.Core.Test.Talearr.MetadataFallback.HardcoverConfigProxy.Create();
+            var client = HardcoverClient.Create(http, out _, config);
+
+            Assert.Throws<TalearrHardcoverBudgetException>(() => client.GetAuthorCatalog(HardcoverFixtures.AuthorId));
+            config.HardcoverDailyReserve = 172;
+            var error = Assert.Throws<TalearrHardcoverBudgetException>(() => client.GetAuthorCatalog(HardcoverFixtures.AuthorId));
+            Assert.That(error.Message, Does.Contain("reserves the last 172"));
+            Assert.That(http.Requests.Count, Is.EqualTo(1));
+
+            config.HardcoverDailyReserve = 50;
+            Assert.That(client.GetAuthorCatalog(HardcoverFixtures.AuthorId).Author.Id, Is.EqualTo(HardcoverFixtures.AuthorId));
+        }
+
+        [Test]
+        public void zero_reserve_allows_the_last_request_and_stops_at_zero()
+        {
+            var remaining = 1;
+            var respond = HardcoverFixtures.Responder();
+            var http = new ScriptedHttpClient(request =>
+            {
+                var headers = new HttpHeader();
+                headers.Add("RateLimit", $@"""daily"";r={remaining--};t=500");
+                return HardcoverFixtures.Ok(request, respond(request).Content, headers);
+            });
+            var config = global::Chaptarr.Core.Test.Talearr.MetadataFallback.HardcoverConfigProxy.Create();
+            config.HardcoverDailyReserve = 0;
+            var client = HardcoverClient.Create(http, out _, config);
+
+            var error = Assert.Throws<TalearrHardcoverBudgetException>(() => client.GetAuthorCatalog(HardcoverFixtures.AuthorId));
+            Assert.That(error.Message, Does.Contain("0 requests left today"));
+            Assert.That(http.Requests.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void retries_catalog_reads_when_the_reported_daily_window_resets()
+        {
+            var now = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+            var headers = new HttpHeader();
+            headers.Add("RateLimit", @"""daily"";r=200;t=500");
+            var respond = HardcoverFixtures.Responder();
+            var http = new ScriptedHttpClient(request => HardcoverFixtures.Ok(request, respond(request).Content, headers));
+            var limiter = new TalearrHardcoverRateLimiter(() => now, wait => now += wait, 5, TimeSpan.FromSeconds(1));
+            var client = new TalearrHardcoverMetadataClient(http,
+                global::Chaptarr.Core.Test.Talearr.MetadataFallback.HardcoverConfigProxy.Create(),
+                NLog.LogManager.GetCurrentClassLogger(), limiter, () => now);
+
+            Assert.Throws<TalearrHardcoverBudgetException>(() => client.GetAuthorCatalog(HardcoverFixtures.AuthorId));
+            now = now.AddSeconds(499);
+            var error = Assert.Throws<TalearrHardcoverBudgetException>(() => client.GetAuthorCatalog(HardcoverFixtures.AuthorId));
+            Assert.That(error.Message, Does.Contain("2026-10-20 12:08:20Z"));
+            Assert.That(error.ResetsAt, Is.EqualTo(now.AddSeconds(1)));
+            Assert.That(http.Requests.Count, Is.EqualTo(1));
+
+            now = now.AddSeconds(1);
+            Assert.That(client.GetStatus().DailyRemaining, Is.Null);
+            headers = new HttpHeader();
+            headers.Add("RateLimit", @"""daily"";r=4900;t=86000");
+            Assert.That(client.GetAuthorCatalog(HardcoverFixtures.AuthorId).Author.Id, Is.EqualTo(HardcoverFixtures.AuthorId));
+            Assert.That(client.GetStatus().DailyRemaining, Is.EqualTo(4900));
         }
 
         [Test]

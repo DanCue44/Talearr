@@ -32,9 +32,14 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
     // Thrown before a request when Hardcover says too few requests are left today.
     public class TalearrHardcoverBudgetException : TalearrHardcoverException
     {
-        public TalearrHardcoverBudgetException(string message, params object[] args)
-            : base(message, args)
+        public DateTime ResetsAt { get; }
+
+        public TalearrHardcoverBudgetException(int remaining, int reserve, DateTime resetsAt)
+            : base(remaining == 0
+                ? $"Hardcover has 0 requests left today. Retry after {resetsAt:u}."
+                : $"Hardcover has {remaining} requests left today. Talearr reserves the last {reserve} for search and lists. Retry after {resetsAt:u}.")
         {
+            ResetsAt = resetsAt;
         }
     }
 
@@ -95,10 +100,6 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         public const int SeriesChunk = 100;
         public const int MaxBookIdsPerEditionChunk = 50;
         public const int MaxPagesPerQuery = 200;
-
-        // Stop before Hardcover's daily limit runs out so the user's other Hardcover features
-        // (search, lists, import lists) keep working.
-        public const int DailyReserve = 200;
 
         public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
         public static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(6);
@@ -293,7 +294,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                 {
                     Configured = IsConfigured,
                     RequestsSinceStart = _requests,
-                    DailyRemaining = _limiter.DailyRemaining,
+                    DailyRemaining = _limiter.DailyBudget?.Remaining,
                     CachedAuthors = _cache.Count,
                     LastError = _lastError,
                     LastErrorAt = _lastErrorAt
@@ -691,9 +692,10 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
 
             for (var attempt = 1; attempt <= MaxAttempts; attempt++)
             {
-                if (_limiter.DailyRemaining.HasValue && _limiter.DailyRemaining.Value <= DailyReserve)
+                var reserve = _configService.HardcoverDailyReserve;
+                if (_limiter.DailyBudget is { } budget && budget.Remaining <= reserve)
                 {
-                    throw new TalearrHardcoverBudgetException("Hardcover has {0} requests left today; Talearr keeps the last {1} for search and lists", _limiter.DailyRemaining.Value, DailyReserve);
+                    throw new TalearrHardcoverBudgetException(budget.Remaining, reserve, budget.ResetsAt);
                 }
 
                 _limiter.Acquire();

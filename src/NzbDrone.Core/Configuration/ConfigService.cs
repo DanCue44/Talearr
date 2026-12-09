@@ -23,6 +23,8 @@ namespace NzbDrone.Core.Configuration
 
     public class ConfigService : IConfigService
     {
+        public const int DefaultHardcoverDailyReserve = 200;
+
         private readonly IConfigRepository _repository;
         private readonly IEventAggregator _eventAggregator;
         private readonly IRootFolderService _rootFolderService;
@@ -444,6 +446,12 @@ namespace NzbDrone.Core.Configuration
             get { return GetValueBoolean("HardcoverEnabled", false); }
 
             set { SetValue("HardcoverEnabled", value); }
+        }
+
+        public int HardcoverDailyReserve
+        {
+            get { return GetValueInt(nameof(HardcoverDailyReserve), DefaultHardcoverDailyReserve); }
+            set { SetValue(nameof(HardcoverDailyReserve), value); }
         }
 
         public string HardcoverUsername

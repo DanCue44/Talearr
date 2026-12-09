@@ -461,6 +461,7 @@ namespace NzbDrone.Core.Configuration.SettingsBackups
                 {
                     Enabled = _configService.HardcoverEnabled,
                     ApiToken = _configService.HardcoverApiToken,
+                    DailyReserve = _configService.HardcoverDailyReserve,
                     Username = _configService.HardcoverUsername,
                     UserImageUrl = _configService.HardcoverUserImageUrl
                 };
@@ -1027,6 +1028,10 @@ namespace NzbDrone.Core.Configuration.SettingsBackups
 
             _configService.HardcoverEnabled = hardcover.Enabled;
             _configService.HardcoverApiToken = hardcover.ApiToken ?? string.Empty;
+            if (hardcover.DailyReserve is >= 0)
+            {
+                _configService.HardcoverDailyReserve = hardcover.DailyReserve.Value;
+            }
             _configService.HardcoverUsername = hardcover.Username ?? string.Empty;
             _configService.HardcoverUserImageUrl = hardcover.UserImageUrl ?? string.Empty;
 

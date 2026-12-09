@@ -346,6 +346,11 @@ namespace NzbDrone.Core.Books.Commands
                 _logger.Debug("Pending book request for author {0} is not ready; scheduling retry", item.ProviderId);
                 _pendingImportService.ScheduleRetry(item, reason);
             }
+            catch (Exception ex) when (ex.GetBaseException() is TalearrHardcoverBudgetException budget)
+            {
+                _logger.Info("Deferring pending import {0} until the Hardcover daily reset at {1:u}", item.Id, budget.ResetsAt);
+                _pendingImportService.ScheduleRetry(item, ex.Message, budget.ResetsAt);
+            }
             catch (Exception ex)
             {
                 _logger.Error(ex, "Error processing pending import {0}", item.Id);
