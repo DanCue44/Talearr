@@ -803,14 +803,23 @@ namespace NzbDrone.Core.Books.Services
             return colonIndex > 0 ? providerId.Substring(colonIndex + 1) : providerId;
         }
 
+        // Talearr: every attempt reads the author's whole catalog, so a request that stays
+        // unavailable backs off instead of retrying every 5 minutes forever (four such
+        // requests used up a day of Hardcover requests).
+        internal static TimeSpan RetryDelay(int attemptCount)
+        {
+            return attemptCount switch
+            {
+                <= 3 => TimeSpan.FromSeconds(60),
+                <= 12 => TimeSpan.FromMinutes(5),
+                <= 24 => TimeSpan.FromMinutes(30),
+                _ => TimeSpan.FromHours(6)
+            };
+        }
+
         private DateTime CalculateNextAttempt(int attemptCount)
         {
-            // Simple retry schedule: 60 seconds for first 3 attempts, then 5 minutes forever
-            var baseDelay = attemptCount switch
-            {
-                <= 3 => TimeSpan.FromSeconds(60),   // First 3 attempts: every 60 seconds
-                _ => TimeSpan.FromMinutes(5)        // All subsequent attempts: every 5 minutes
-            };
+            var baseDelay = RetryDelay(attemptCount);
 
             // Add ±20% jitter to prevent thundering herd
             var jitter = (Random.Shared.NextDouble() * 0.4) - 0.2;

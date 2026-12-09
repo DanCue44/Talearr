@@ -120,7 +120,7 @@ namespace Chaptarr.Core.Test.Books
             Assert.That(item.OverallStatus, Is.EqualTo(PendingImportStatus.Retrying));
             Assert.That(item.AudiobookStatus, Is.EqualTo(PendingImportStatus.Pending));
             Assert.That(item.EbookStatus, Is.EqualTo(PendingImportStatus.NotRequested));
-            Assert.That(item.NextAttemptAt, Is.InRange(before.AddMinutes(3.9), DateTime.UtcNow.AddMinutes(6.1)));
+            Assert.That(item.NextAttemptAt, Is.InRange(before.AddHours(4.7), DateTime.UtcNow.AddHours(7.3)));
             Assert.That(repositoryProxy.Updated, Is.SameAs(item));
             Assert.That(events.Events, Has.None.InstanceOf<PendingAuthorImportFailedEvent>());
         }
@@ -565,6 +565,19 @@ namespace Chaptarr.Core.Test.Books
             Assert.That(repositoryProxy.Active.Version, Is.EqualTo(9));
             Assert.That(repositoryProxy.FencedUpdateCount, Is.EqualTo(2));
             Assert.That(repositoryProxy.UnfencedUpdateCount, Is.Zero);
+        }
+
+        [TestCase(1, 60)]
+        [TestCase(3, 60)]
+        [TestCase(4, 300)]
+        [TestCase(12, 300)]
+        [TestCase(13, 1800)]
+        [TestCase(24, 1800)]
+        [TestCase(25, 21600)]
+        [TestCase(2750, 21600)]
+        public void retry_delay_should_back_off_for_requests_that_stay_unavailable(int attempts, int seconds)
+        {
+            Assert.That(PendingAuthorImportService.RetryDelay(attempts), Is.EqualTo(TimeSpan.FromSeconds(seconds)));
         }
     }
 }
