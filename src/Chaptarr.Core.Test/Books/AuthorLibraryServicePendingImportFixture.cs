@@ -30,7 +30,7 @@ namespace Chaptarr.Core.Test.Books
         {
             public Author GetAuthorInfo(string chaptarrId, bool useCache = true)
             {
-                var budget = new TalearrHardcoverBudgetException("Hardcover has {0} requests left today; Talearr keeps the last {1} for search and lists", 199, 200);
+                var budget = new TalearrHardcoverBudgetException(199, 200, DateTime.UtcNow.Date.AddDays(1));
                 throw new BookInfoException("Hardcover: " + budget.Message, budget);
             }
 
