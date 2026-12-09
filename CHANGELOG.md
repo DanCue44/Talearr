@@ -2,6 +2,16 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.80 - 2026-12-09
+
+### Added
+- Settings > Metadata has a Daily request reserve for Hardcover (default 200): the number of Hardcover requests kept back each day for searches and lists. Set it to 0 to use the full daily limit. (#25, thanks @TuSKan)
+
+### Fixed
+- Once Hardcover's daily request limit resets (midnight UTC), Talearr reads author and book data again without a restart. Pending requests wait for the reset instead of retrying against the limit. (#25, thanks @TuSKan)
+- A book requested from Allseerr while Hardcover's daily reserve is reached is queued and added later, instead of the request failing. (Allseerr #16)
+- A pending request that stays unavailable now retries every 5 minutes for the first hour, then every 30 minutes, then every 6 hours, instead of every 5 minutes forever. Each retry reads the author's whole catalog, so a few stuck requests could use up a day of Hardcover requests.
+
 ## 0.18.79 - 2026-12-09
 
 ### Fixed
