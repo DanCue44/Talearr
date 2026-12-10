@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.82 - 2026-12-10
+
+### Fixed
+- Adding a book by an author already in your library now shows the author's own root folder. It used to show the last root folder used in any add window, labeled "Using existing author folder", although the book was saved to the author's folder. When the author has no root folder yet for that media type, the window lets you pick one. (#27)
+
 ## 0.18.81 - 2026-12-09
 
 ### Added
