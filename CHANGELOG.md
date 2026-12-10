@@ -2,6 +2,17 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.81 - 2026-12-09
+
+### Added
+- Reader Folder connection in Settings > Connect: copies each ebook imported from a download to a folder a reader app watches, such as the Calibre-Web Automated ingest folder. Choose the ebook formats (EPUB by default), an author subfolder and KEPUB conversion per folder, and add as many folders as you need. Each file is sent once per folder, even after the reader removes its copy. (#11, #23, thanks @TuSKan)
+
+### Changed
+- The Reader hand-off setting in Settings > Conversion moved to a Reader Folder connection on update, with the same folder and options, so books it already sent are not sent again. Failed copies and the retry button stay in Settings > Conversion under Reader folder deliveries.
+
+### Fixed
+- Edit Book no longer crashes when opened from a library poster before the book's own page was visited. (#24, thanks @TuSKan)
+
 ## 0.18.80 - 2026-12-09
 
 ### Added
