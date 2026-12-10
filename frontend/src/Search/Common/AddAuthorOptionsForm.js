@@ -83,6 +83,8 @@ class AddAuthorOptionsForm extends Component {
       selectedMediaType,
       showMetadataProfile,
       folder,
+      existingAudiobookRootFolderPath,
+      existingEbookRootFolderPath,
       tags,
       audiobookTags,
       ebookTags,
@@ -134,11 +136,14 @@ class AddAuthorOptionsForm extends Component {
                   {translate('AudiobookRootFolder')}
                 </FormLabel>
 
-                {isExistingAuthor ? (
+                {/* Adding a book: an author already in the library keeps its own root
+                    folder, and the picker shows only when it has none for this media type.
+                    The author search window does not pass the author's folders. */}
+                {isExistingAuthor && (existingAudiobookRootFolderPath ?? true) ? (
                   <FormInputGroup
                     type={inputTypes.TEXT}
                     name="audiobookRootFolderPath_display"
-                    value={audiobookRootFolderPath?.value || folder || ''}
+                    value={existingAudiobookRootFolderPath || audiobookRootFolderPath?.value || folder || ''}
                     helpText={translate('AddAuthorUsingExistingFolder')}
                     readOnly={true}
                     onChange={() => {}}
@@ -291,11 +296,14 @@ class AddAuthorOptionsForm extends Component {
                   {translate('EbookRootFolder')}
                 </FormLabel>
 
-                {isExistingAuthor ? (
+                {/* Adding a book: an author already in the library keeps its own root
+                    folder, and the picker shows only when it has none for this media type.
+                    The author search window does not pass the author's folders. */}
+                {isExistingAuthor && (existingEbookRootFolderPath ?? true) ? (
                   <FormInputGroup
                     type={inputTypes.TEXT}
                     name="ebookRootFolderPath_display"
-                    value={ebookRootFolderPath?.value || folder || ''}
+                    value={existingEbookRootFolderPath || ebookRootFolderPath?.value || folder || ''}
                     helpText={translate('AddAuthorUsingExistingFolder')}
                     readOnly={true}
                     onChange={() => {}}
@@ -492,6 +500,8 @@ AddAuthorOptionsForm.propTypes = {
   ebookTags: PropTypes.object,
   isWindows: PropTypes.bool.isRequired,
   isExistingAuthor: PropTypes.bool,
+  existingAudiobookRootFolderPath: PropTypes.string,
+  existingEbookRootFolderPath: PropTypes.string,
   selectedMediaType: PropTypes.oneOf(['audiobook', 'ebook', 'both']).isRequired,
   onMediaTypeChange: PropTypes.func.isRequired,
   onInputChange: PropTypes.func.isRequired

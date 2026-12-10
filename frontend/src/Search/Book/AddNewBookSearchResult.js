@@ -138,6 +138,7 @@ class AddNewBookSearchResult extends Component {
       authorName: author.authorName,
       overview,
       folder: author.folder,
+      authorId: author.id,
       images,
       localAudiobookBooks,
       localEbookBooks,

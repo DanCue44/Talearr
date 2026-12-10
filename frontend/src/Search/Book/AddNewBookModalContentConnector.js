@@ -45,12 +45,14 @@ function collectIdentifiers(book) {
 function createMapStateToProps() {
   return createSelector(
     (state, { isExistingAuthor }) => isExistingAuthor,
+    // Talearr: the author already in the library, for the root folders the book goes into
+    (state, { authorId }) => (authorId ? state.authors.items.find((a) => a.id === authorId) : undefined),
     (state) => state.search,
     (state) => state.settings.metadataProfiles,
     (state) => state.settings.ui,
     createDimensionsSelector(),
     createSystemStatusSelector(),
-    (isExistingAuthor, searchState, metadataProfiles, uiState, dimensions, systemStatus) => {
+    (isExistingAuthor, libraryAuthor, searchState, metadataProfiles, uiState, dimensions, systemStatus) => {
       const {
         isAdding,
         isQueued,
@@ -82,6 +84,9 @@ function createMapStateToProps() {
         validationErrors,
         validationWarnings,
         isWindows: systemStatus.isWindows,
+        // Undefined when the author is not loaded, so the form keeps its old behavior
+        existingAudiobookRootFolderPath: libraryAuthor ? libraryAuthor.audiobookRootFolderPath || '' : undefined,
+        existingEbookRootFolderPath: libraryAuthor ? libraryAuthor.ebookRootFolderPath || '' : undefined,
         ...settings
       };
     }
@@ -356,6 +361,7 @@ AddNewBookModalContentConnector.propTypes = {
   bookTitle: PropTypes.string,
   authorName: PropTypes.string,
   folder: PropTypes.string,
+  authorId: PropTypes.number,
   audiobookRootFolderPath: PropTypes.object,
   ebookRootFolderPath: PropTypes.object,
   audiobookMonitored: PropTypes.object,
