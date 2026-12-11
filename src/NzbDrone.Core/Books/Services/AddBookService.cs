@@ -485,6 +485,10 @@ namespace NzbDrone.Core.Books
             RemoveMatchingImportListExclusions(requestedBook);
 
             var config = BuildRequestedBookMonitoringConfig(requestedBook, requestedIds, searchRequested);
+
+            // Talearr: an author already in the library keeps its own root folder (#27).
+            TalearrExistingAuthorRootFolders.Apply(config, FindLibraryAuthor(authorProviderId), mediaType);
+
             var author = await _authorLibraryService.AddAuthorAsync(authorProviderId, config);
             if (author?.Id < 0)
             {
@@ -564,6 +568,25 @@ namespace NzbDrone.Core.Books
             }
 
             return titles.Count > 0 ? titles : null;
+        }
+
+        private Author FindLibraryAuthor(string authorProviderId)
+        {
+            var (provider, id) = TalearrExistingAuthorRootFolders.SplitProviderId(authorProviderId);
+            if (provider == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return _authorService.FindByProviderId(provider, id);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "Could not look up author {0} before adding a book", authorProviderId);
+                return null;
+            }
         }
 
         internal static MonitoringConfig BuildRequestedBookMonitoringConfig(Book book, List<string> requestedIds, bool searchRequested)

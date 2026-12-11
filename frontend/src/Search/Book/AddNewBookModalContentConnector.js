@@ -229,6 +229,8 @@ class AddNewBookModalContentConnector extends Component {
       book,
       audiobookRootFolderPath,
       ebookRootFolderPath,
+      existingAudiobookRootFolderPath,
+      existingEbookRootFolderPath,
       audiobookMonitored,
       ebookMonitored,
       monitor,
@@ -295,8 +297,9 @@ class AddNewBookModalContentConnector extends Component {
       foreignAuthorId, // Provider ID for the author (e.g., "hc:191785")
       searchForNewBook: !!searchForNewBook,
       mediaType: selectedMediaType, // Pass mediaType for the search action to use (not sent to API)
-      audiobookRootFolderPath: audiobookRootFolderPath?.value,
-      ebookRootFolderPath: ebookRootFolderPath?.value,
+      // Talearr: send the folder the window shows, the author's own when it has one
+      audiobookRootFolderPath: existingAudiobookRootFolderPath || audiobookRootFolderPath?.value,
+      ebookRootFolderPath: existingEbookRootFolderPath || ebookRootFolderPath?.value,
       audiobookMonitored: audiobookMonitored?.value !== false,
       ebookMonitored: ebookMonitored?.value !== false,
       audiobookQualityProfileId: audiobookQualityProfileId?.value,
@@ -362,6 +365,8 @@ AddNewBookModalContentConnector.propTypes = {
   authorName: PropTypes.string,
   folder: PropTypes.string,
   authorId: PropTypes.number,
+  existingAudiobookRootFolderPath: PropTypes.string,
+  existingEbookRootFolderPath: PropTypes.string,
   audiobookRootFolderPath: PropTypes.object,
   ebookRootFolderPath: PropTypes.object,
   audiobookMonitored: PropTypes.object,
