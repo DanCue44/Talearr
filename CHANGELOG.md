@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.84 - 2026-12-11
+
+### Fixed
+- An Audible audiobook that holds several books, named in its subtitle ("The Dead Man Volume 1: Face of Evil, Ring of Knives, Hell in Heaven"), is its own book again. It was attached to the first book it holds and showed under that book's title. If files were already linked to it, the next author refresh moves them, and the monitoring, to the volume. Nothing on disk changes. (#28)
+
 ## 0.18.83 - 2026-12-11
 
 ### Fixed
