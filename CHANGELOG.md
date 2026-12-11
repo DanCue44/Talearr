@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.83 - 2026-12-11
+
+### Fixed
+- Adding a book by an author already in your library no longer fails with "Selected root folder ... is not configured" when the last root folder you used in an add window has since been removed. The author's own root folder is used. (#27)
+
 ## 0.18.82 - 2026-12-10
 
 ### Fixed
