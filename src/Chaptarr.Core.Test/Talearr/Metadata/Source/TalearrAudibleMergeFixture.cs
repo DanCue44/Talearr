@@ -365,6 +365,59 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
             Assert.That(response.Books.Select(b => b.Id), Is.EquivalentTo(new[] { "hc:80", "az:B0B1F8JTKN" }));
         }
 
+        // The Dead Man by Lee Goldberg and William Rabkin, as Audible listed it on 2026-12-11
+        // (Talearr #28): each "Volume" holds three novellas, named in the subtitle, and sits in the
+        // series place of the first of them.
+        private static V5AuthorResponse DeadMan()
+        {
+            var response = Single("hc:669219", "Face of Evil", null, "The Dead Man", "1");
+            foreach (var (id, title, position) in new[] { ("hc:669220", "Ring of Knives", "2"), ("hc:669221", "Hell in Heaven", "3") })
+            {
+                response.Books.Add(new V5Book { Id = id, BaseBookId = id, HardcoverBookId = id, Title = title, SeriesName = "The Dead Man", SeriesPosition = position, Editions = new List<V5Edition>() });
+                response.Series[0].Books.Add(new V5SeriesBook { BookId = id, Position = position });
+            }
+
+            return response;
+        }
+
+        [Test]
+        public void a_volume_of_several_books_is_not_the_first_book_it_holds()
+        {
+            var response = DeadMan();
+            var volume = InSeries("B0078S5IJ0", "The Dead Man Volume 1", "Face of Evil, Ring of Knives, Hell in Heaven", "Dead Man", "1");
+
+            TalearrAudibleMerge.Apply(response, new[] { volume }, audibleLeads: false, "us", new[] { "B0078S5IJ0" });
+
+            Assert.That(BookById(response, "hc:669219").Editions, Is.Empty);
+            var added = BookById(response, "az:B0078S5IJ0");
+            Assert.That(added.Title, Is.EqualTo("The Dead Man Volume 1"));
+            Assert.That(added.IsOmnibus, Is.False);
+            Assert.That(Place(response, "az:B0078S5IJ0"), Is.EqualTo("The Dead Man #1"));
+        }
+
+        [Test]
+        public void a_volume_of_several_books_stays_apart_when_only_its_first_book_is_known()
+        {
+            var response = Single("hc:669219", "Face of Evil", null, "The Dead Man", "1");
+            var volume = InSeries("B0078S5IJ0", "The Dead Man Volume 1", "Face of Evil, Ring of Knives, Hell in Heaven", "Dead Man", "1");
+
+            TalearrAudibleMerge.Apply(response, new[] { volume }, audibleLeads: true, "us");
+
+            Assert.That(response.Books.Select(b => b.Id), Is.EquivalentTo(new[] { "hc:669219", "az:B0078S5IJ0" }));
+        }
+
+        [Test]
+        public void a_subtitle_with_commas_that_names_one_book_is_still_that_book()
+        {
+            var response = Single("hc:900", "Ashes", null, "Embers", "1");
+            var listing = InSeries("B0ASHES001", "Embers", "Ashes, a Tale of Fire, Loss and War", "Embers", "1");
+
+            TalearrAudibleMerge.Apply(response, new[] { listing }, audibleLeads: true, "us");
+
+            Assert.That(response.Books.Count, Is.EqualTo(1));
+            Assert.That(response.Books[0].Editions.Single().Asin, Is.EqualTo("B0ASHES001"));
+        }
+
         [Test]
         public void only_books_credited_to_the_author_in_the_marketplace_language_are_kept()
         {

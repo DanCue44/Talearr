@@ -61,6 +61,9 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             @"^(?:.*[,:]\s*)?(?:book|volume|vol\.?|part|episode|novel)\s*\d+(?:\.\d+)?$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        private static readonly Regex ListSplitRegex = new Regex(@"\s*,\s*(?:and\s+)?|\s+&\s+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex VolumeTitleRegex = new Regex(@"\b(?:volume|vol\.?)\s*\d+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
         private static readonly Regex TagRegex = new Regex(@"<[^>]+>", RegexOptions.Compiled);
         private static readonly Regex BracketRegex = new Regex(@"\s*[\(\[](?<label>[^\)\]]*)[\)\]]", RegexOptions.Compiled);
 
@@ -76,6 +79,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             var domain = TalearrAudibleMarketplacesDomain(marketplace);
 
             var works = GroupWorks(items);
+            MarkBundles(works, response.Books);
             var claimed = new HashSet<V5Book>();
             var matches = new List<(Work Work, V5Book Book)>();
             var placeMatched = new HashSet<V5Book>();
@@ -97,6 +101,12 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             // a book another listing names exactly.
             foreach (var work in works.Where(w => !w.IsCollection))
             {
+                if (work.IsBundle)
+                {
+                    unmatched.Add(work);
+                    continue;
+                }
+
                 var book = MatchExact(response.Books, work);
 
                 // A title match outside any series loses to the book in the listing's series place
@@ -125,7 +135,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
 
             // Next a title Audible gives only after the series name, or not at all (see sharedTitles),
             // before a looser title match can hand the listing to a bare copy outside the series.
-            foreach (var work in unmatched.ToList())
+            foreach (var work in unmatched.Where(w => !w.IsBundle).ToList())
             {
                 var book = MatchBySeriesPlace(response.Books.Where(b => !claimed.Contains(b)), work, places, sharedTitles);
                 if (book != null && claimed.Add(book))
@@ -136,7 +146,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                 }
             }
 
-            foreach (var work in unmatched.ToList())
+            foreach (var work in unmatched.Where(w => !w.IsBundle).ToList())
             {
                 var book = MatchLoose(response.Books.Where(b => !claimed.Contains(b) && !OtherPlace(b, work, places)), work);
                 if (book != null && claimed.Add(book))
@@ -149,7 +159,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             // Last, the same main title in the same place of the same series ("Formation: Age of
             // Expansion" and "Formation", both The Ghost Squadron #1). "Sunkiller: Odyssey" is
             // book 2 and stays apart from "Sunkiller".
-            foreach (var work in unmatched.ToList())
+            foreach (var work in unmatched.Where(w => !w.IsBundle).ToList())
             {
                 var book = MatchByPlace(response.Books.Where(b => !claimed.Contains(b)), work, places);
                 if (book != null && claimed.Add(book))
@@ -209,6 +219,9 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             public string Subtitle { get; set; }
             public bool IsCollection { get; set; }
 
+            // Holds several books (see MarkBundles): never matched to one of them.
+            public bool IsBundle { get; set; }
+
             public string FullTitle => string.IsNullOrWhiteSpace(Subtitle) ? Title : $"{Title}: {Subtitle}";
         }
 
@@ -252,6 +265,53 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             }
 
             return works;
+        }
+
+        // Talearr #28: "The Dead Man Volume 1", subtitle "Face of Evil, Ring of Knives, Hell in
+        // Heaven", holds three books and sits in the series place of the first. A listing whose
+        // subtitle lists books is a book of its own, not the first book it names: when two or more
+        // of the listed titles are books of the author, or one is and the title ends in a volume
+        // number. It is not marked as an omnibus, so metadata profiles that skip those keep it.
+        // "Face of Evil, Ring of Knives, Hell in Heaven": two or more titles.
+        internal static bool IsBookList(string subtitle)
+        {
+            return ListSplitRegex.Split(subtitle ?? string.Empty)
+                .Select(TalearrTitleNormalizer.NormalizeFull)
+                .Where(t => t.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .Count() >= 2;
+        }
+
+        private static void MarkBundles(List<Work> works, List<V5Book> books)
+        {
+            var titles = books
+                .Where(b => b != null)
+                .SelectMany(b => new[] { b.Title, BookTitle(b) })
+                .Select(TalearrTitleNormalizer.NormalizeFull)
+                .Where(t => t.Length > 0)
+                .ToHashSet(StringComparer.Ordinal);
+
+            foreach (var work in works.Where(w => !w.IsCollection && !string.IsNullOrWhiteSpace(w.Subtitle)))
+            {
+                var parts = ListSplitRegex.Split(work.Subtitle)
+                    .Select(TalearrTitleNormalizer.NormalizeFull)
+                    .Where(t => t.Length > 0)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+
+                if (parts.Count < 2 ||
+                    titles.Contains(TalearrTitleNormalizer.NormalizeFull(work.Title)) ||
+                    titles.Contains(TalearrTitleNormalizer.NormalizeFull(work.FullTitle)))
+                {
+                    continue;
+                }
+
+                var named = parts.Count(titles.Contains);
+                if (named >= 2 || (named == 1 && VolumeTitleRegex.IsMatch(work.Title ?? string.Empty)))
+                {
+                    work.IsBundle = true;
+                }
+            }
         }
 
         internal static bool IsCollection(AudibleCatalogItem item)
