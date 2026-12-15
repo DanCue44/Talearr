@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.86 - 2026-12-15
+
+### Fixed
+- Requesting a book whose title holds one of the metadata profile's ignored terms (such as "Boxed Set") no longer gets stuck at "being prepared by the metadata server". The book was added and then removed again right away, and the request retried every few minutes. A requested book now keeps its editions whatever the ignored terms say, and a request already stuck this way finishes by itself after the update (#29).
+
 ## 0.18.85 - 2026-12-15
 
 ### Fixed
