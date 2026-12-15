@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.85 - 2026-12-15
+
+### Fixed
+- Hardcover now lists some audiobooks a second time with the series place in the title ("On the Shoulders of Titans: Arcane Ascension, Book 2") or titled like a duplicate of the book. Those listings were added as extra books, and the book's file moved onto the extra one, leaving the book itself Missing. They are now part of the book, and the next author refresh merges extra books already added back into the book, files included (#17).
+
 ## 0.18.84 - 2026-12-11
 
 ### Fixed
