@@ -30,6 +30,10 @@ namespace NzbDrone.Core.Books
     {
         bool RefreshBookInfo(Book book, List<Book> remoteBooks, Author remoteData, bool forceUpdateFileTags);
         bool RefreshBookInfo(List<Book> books, List<Book> remoteBooks, Author remoteData, bool forceBookRefresh, bool forceUpdateFileTags, DateTime? lastUpdate);
+
+        // Talearr: talearrIsRequested names the books the person asked for in this refresh.
+        bool RefreshBookInfo(List<Book> books, List<Book> remoteBooks, Author remoteData, bool forceBookRefresh, bool forceUpdateFileTags, DateTime? lastUpdate, Func<Book, bool> talearrIsRequested) =>
+            RefreshBookInfo(books, remoteBooks, remoteData, forceBookRefresh, forceUpdateFileTags, lastUpdate);
     }
 
     public class RefreshBookService : RefreshEntityServiceBase<Book, Edition>,
@@ -50,6 +54,9 @@ namespace NzbDrone.Core.Books
         private readonly ICheckIfBookShouldBeRefreshed _checkIfBookShouldBeRefreshed;
         private readonly IEditionSelector _editionSelector;
         private readonly IEditionMetadataProfileFilter _editionMetadataProfileFilter;
+
+        // Talearr #29: the books asked for in the refresh running now (a request's add), or null
+        private Func<Book, bool> _talearrRequestedBooks;
         private readonly IMapCoversToLocal _mediaCoverService;
         private readonly Logger _logger;
         private readonly ITalearrBookEditService _bookEdits;
@@ -823,7 +830,9 @@ namespace NzbDrone.Core.Books
 
             var profile = ResolveMetadataProfile(local);
             var protectedForeignEditionIds = GetProtectedForeignEditionIds(local);
-            var filteredRemoteEditions = _editionMetadataProfileFilter?.Apply(remoteEditions, profile, protectedForeignEditionIds) ?? remoteEditions;
+            // Talearr #29: a book the person asked for keeps editions whose titles hold an ignored
+            // term ("Boxed Set"); without them the new row was deleted right after the add.
+            var filteredRemoteEditions = _editionMetadataProfileFilter?.Apply(remoteEditions, profile, protectedForeignEditionIds, IsTalearrRequested(local)) ?? remoteEditions;
 
             var selection = _editionSelector.SelectRetainedEditions(
                 local.MediaType,
@@ -891,6 +900,18 @@ namespace NzbDrone.Core.Books
             }
 
             return profile;
+        }
+
+        private bool IsTalearrRequested(Book local)
+        {
+            try
+            {
+                return local != null && _talearrRequestedBooks?.Invoke(local) == true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private IReadOnlySet<string> GetProtectedForeignEditionIds(Book local)
@@ -1246,6 +1267,19 @@ namespace NzbDrone.Core.Books
         {
             // Fetch fresh from DB so all lazy loads are available
             _eventAggregator.PublishEvent(new BookUpdatedEvent(_bookService.GetBook(entity.Id)));
+        }
+
+        public bool RefreshBookInfo(List<Book> books, List<Book> remoteBooks, Author remoteData, bool forceBookRefresh, bool forceUpdateFileTags, DateTime? lastUpdate, Func<Book, bool> talearrIsRequested)
+        {
+            _talearrRequestedBooks = talearrIsRequested;
+            try
+            {
+                return RefreshBookInfo(books, remoteBooks, remoteData, forceBookRefresh, forceUpdateFileTags, lastUpdate);
+            }
+            finally
+            {
+                _talearrRequestedBooks = null;
+            }
         }
 
         public bool RefreshBookInfo(List<Book> books, List<Book> remoteBooks, Author remoteData, bool forceBookRefresh, bool forceUpdateFileTags, DateTime? lastUpdate)

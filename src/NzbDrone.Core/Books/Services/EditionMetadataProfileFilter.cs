@@ -13,6 +13,7 @@ namespace NzbDrone.Core.Books.Services
     {
         List<Edition> Apply(IEnumerable<Edition> editions, MetadataProfile metadataProfile);
         List<Edition> Apply(IEnumerable<Edition> editions, MetadataProfile metadataProfile, IReadOnlySet<string> protectedForeignEditionIds);
+        List<Edition> Apply(IEnumerable<Edition> editions, MetadataProfile metadataProfile, IReadOnlySet<string> protectedForeignEditionIds, bool keepIgnoredTerms);
     }
 
     public class EditionMetadataProfileFilter : IEditionMetadataProfileFilter
@@ -30,6 +31,13 @@ namespace NzbDrone.Core.Books.Services
         }
 
         public List<Edition> Apply(IEnumerable<Edition> editions, MetadataProfile metadataProfile, IReadOnlySet<string> protectedForeignEditionIds)
+        {
+            return Apply(editions, metadataProfile, protectedForeignEditionIds, false);
+        }
+
+        // Talearr: keepIgnoredTerms is set for a book the person asked for, whose editions keep
+        // their titles whatever the profile's ignored terms say (as MetadataProfileService does).
+        public List<Edition> Apply(IEnumerable<Edition> editions, MetadataProfile metadataProfile, IReadOnlySet<string> protectedForeignEditionIds, bool keepIgnoredTerms)
         {
             var filtered = (editions ?? Enumerable.Empty<Edition>())
                 .Where(e => e != null)
@@ -63,7 +71,7 @@ namespace NzbDrone.Core.Books.Services
                     IsAllowedLanguage(e, allowedLanguages, allowUnknownLanguage, languageFilterConfigured))
                 .ToList();
 
-            if (metadataProfile.Ignored != null && metadataProfile.Ignored.Any())
+            if (!keepIgnoredTerms && metadataProfile.Ignored != null && metadataProfile.Ignored.Any())
             {
                 var ignoredTerms = ExpandIgnoredTerms(metadataProfile.Ignored);
                 filtered = filtered.Where(e =>

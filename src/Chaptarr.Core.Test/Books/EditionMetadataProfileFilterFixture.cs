@@ -160,5 +160,49 @@ namespace Chaptarr.Core.Test.Books
 
             Assert.That(filtered.Count, Is.EqualTo(2));
         }
+
+        private static MetadataProfile BoxedSetProfile()
+        {
+            return new MetadataProfile
+            {
+                AllowedLanguages = "eng",
+                Ignored = new List<string> { "Boxed Set" },
+                SkipMissingAsin = true
+            };
+        }
+
+        private static List<Edition> BoxedSetEditions()
+        {
+            return new List<Edition>
+            {
+                new Edition { ForeignEditionId = "boxed-eng", Title = "Baldwin's Legacy Boxed Set: Books 1-6", Language = "eng", Asin = "B000BOX" },
+                new Edition { ForeignEditionId = "boxed-fra", Title = "Baldwin's Legacy Boxed Set: Books 1-6", Language = "fra", Asin = "B000FRA" },
+                new Edition { ForeignEditionId = "boxed-no-asin", Title = "Baldwin's Legacy Boxed Set: Books 1-6", Language = "eng" },
+                new Edition { ForeignEditionId = "plain-eng", Title = "Baldwin's Legacy", Language = "eng", Asin = "B000PLN" }
+            };
+        }
+
+        [Test]
+        public void should_keep_ignored_term_editions_when_keep_ignored_terms_is_set()
+        {
+            var sut = CreateSut();
+
+            var filtered = sut.Apply(BoxedSetEditions(), BoxedSetProfile(), null, true);
+
+            // Language and identifier rules still apply; only the ignored terms are skipped.
+            Assert.That(filtered.ConvertAll(e => e.ForeignEditionId), Is.EqualTo(new List<string> { "boxed-eng", "plain-eng" }));
+        }
+
+        [Test]
+        public void should_drop_ignored_term_editions_when_keep_ignored_terms_is_not_set()
+        {
+            var sut = CreateSut();
+
+            var explicitFalse = sut.Apply(BoxedSetEditions(), BoxedSetProfile(), null, false);
+            var defaultOverload = sut.Apply(BoxedSetEditions(), BoxedSetProfile(), null);
+
+            Assert.That(explicitFalse.ConvertAll(e => e.ForeignEditionId), Is.EqualTo(new List<string> { "plain-eng" }));
+            Assert.That(defaultOverload.ConvertAll(e => e.ForeignEditionId), Is.EqualTo(new List<string> { "plain-eng" }));
+        }
     }
 }

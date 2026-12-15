@@ -2269,7 +2269,7 @@ namespace NzbDrone.Core.Books
                     .Select(g => g.First())
                     .ToList();
 
-                return _refreshBookService.RefreshBookInfo(booksToRefresh, remoteChildren, remoteData, forceChildRefresh, forceUpdateFileTags, lastUpdate);
+                return _refreshBookService.RefreshBookInfo(booksToRefresh, remoteChildren, remoteData, forceChildRefresh, forceUpdateFileTags, lastUpdate, _talearrRequestedBooks);
             }
 
         protected override void PublishEntityUpdatedEvent(Author entity)
