@@ -109,6 +109,68 @@ namespace NzbDrone.Core.Talearr.Naming
             return prefix.Length == 0 ? null : prefix;
         }
 
+        // Splits a title that ends in a named series place, "<title>: <series>, Book N" or
+        // "<title> (<series> #N)", into the title and the series and number it names. A bare
+        // "Book N" names no series and does not split, nor does a title that would be left empty
+        // or only a number.
+        public static bool TrySplitSeriesPlace(string title, out string baseTitle, out string seriesName, out string number)
+        {
+            baseTitle = null;
+            seriesName = null;
+            number = null;
+
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                return false;
+            }
+
+            var text = MultiSpaceRegex.Replace(title.Trim(), " ");
+
+            var group = TrailingGroupRegex.Match(text);
+            var split = group.Success ? SplitSeriesPlace(group.Groups["base"].Value, group.Groups["inner"].Value) : null;
+
+            // The longest tail after a separator, as RemoveSeriesSuffix reads it
+            for (var i = 0; split == null && i < text.Length; i++)
+            {
+                var c = text[i];
+                var isSeparator = c == ':' ||
+                                  (c == '-' && i > 0 && char.IsWhiteSpace(text[i - 1]) && i + 1 < text.Length && char.IsWhiteSpace(text[i + 1]));
+
+                if (isSeparator)
+                {
+                    split = SplitSeriesPlace(text.Substring(0, i), text.Substring(i + 1));
+                }
+            }
+
+            if (split == null)
+            {
+                return false;
+            }
+
+            baseTitle = split.Item1;
+            seriesName = split.Item2;
+            number = split.Item3;
+            return true;
+        }
+
+        private static Tuple<string, string, string> SplitSeriesPlace(string head, string tail)
+        {
+            var match = SeriesPlaceRegex.Match(tail ?? string.Empty);
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            var named = match.Groups["series"].Value.Trim().TrimEnd(',', ':', '-').Trim();
+            var stripped = (head ?? string.Empty).TrimEnd(' ', ',', ':', '-');
+            if (SignificantWords(named).Count == 0 || !IsTitle(stripped))
+            {
+                return null;
+            }
+
+            return Tuple.Create(stripped, named, match.Groups["num"].Value);
+        }
+
         // True when a series name and the text match once case, punctuation and filler words
         // ("The", "Series", "Archives") are ignored.
         public static bool MatchesSeries(string text, string seriesName)

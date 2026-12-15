@@ -6,6 +6,7 @@ using NzbDrone.Core.Books;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.BookInfo.V5;
 using NzbDrone.Core.Parser;
+using NzbDrone.Core.Talearr.Naming;
 
 namespace NzbDrone.Core.Talearr.Metadata.Source
 {
@@ -27,7 +28,9 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
     // their ids are listed in the canonical work's provider_ids_all so a local row created from
     // the duplicate id still matches. Separate Hardcover books for one work ("Bound" and
     // "Bound (Unabridged)", "Moderation" and "Moderation: A Novel", or a title with a series
-    // subtitle in the same place of the same series) are folded the same way (FoldTitleVariants).
+    // subtitle in the same place of the same series) are folded the same way (FoldTitleVariants),
+    // as are audiobook listings titled with the book's series place or like one of its Hardcover
+    // duplicates (FoldListingCopies).
     public static class TalearrHardcoverMapper
     {
         public const string SourceName = "Hardcover";
@@ -116,7 +119,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
 
             var books = new List<V5Book>();
             var seen = new HashSet<int>();
-            foreach (var record in FoldTitleVariants(catalog.Books, aliasesByCanonical))
+            foreach (var record in FoldTitleVariants(catalog.Books, aliasesByCanonical, catalog.Series, catalog.DuplicateBooks))
             {
                 if (record == null || !seen.Add(record.Id))
                 {
@@ -183,7 +186,10 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         // become one book: the most read one is kept, the others' editions and series links are
         // added to it, and their ids become aliases so local rows made from them still match.
         // Compilations are never folded.
-        internal static List<HardcoverBookRecord> FoldTitleVariants(IEnumerable<HardcoverBookRecord> records, Dictionary<int, List<int>> aliasesByCanonical)
+        internal static List<HardcoverBookRecord> FoldTitleVariants(IEnumerable<HardcoverBookRecord> records,
+                                                                    Dictionary<int, List<int>> aliasesByCanonical,
+                                                                    IReadOnlyDictionary<int, HardcoverSeriesRecord> series = null,
+                                                                    IEnumerable<HardcoverBookRecord> duplicates = null)
         {
             var result = new List<HardcoverBookRecord>();
             var groups = new Dictionary<string, List<HardcoverBookRecord>>(StringComparer.Ordinal);
@@ -219,6 +225,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             }
 
             FoldSeriesSubtitles(groups, order);
+            FoldListingCopies(groups, order, series, duplicates);
 
             foreach (var key in order)
             {
@@ -313,6 +320,93 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                     order.Remove(key);
                     break;
                 }
+            }
+        }
+
+        // Talearr #17: Hardcover also gains a book per audiobook listing whose title carries the
+        // series place and that has no series link of its own ("On The Shoulders of Titans: Arcane
+        // Ascension, Book 2" next to "On the Shoulders of Titans", Arcane Ascension 2), or that is
+        // titled like one of the book's own Hardcover duplicates ("The Land: Monsters: A LitRPG
+        // Saga", a duplicate of "The Land: Monsters"). Such a group joins the book when
+        //   - its title without the series place is the book's title, or the book's title with a
+        //     subtitle after it, and the book is in that series at that place, or
+        //   - its title is the title of a Hardcover duplicate of the book and starts with the
+        //     book's title,
+        // exactly one book qualifies, and the group has no series place of its own that differs.
+        private static void FoldListingCopies(Dictionary<string, List<HardcoverBookRecord>> groups,
+                                              List<string> order,
+                                              IReadOnlyDictionary<int, HardcoverSeriesRecord> series,
+                                              IEnumerable<HardcoverBookRecord> duplicates)
+        {
+            var duplicateTitles = (duplicates ?? Enumerable.Empty<HardcoverBookRecord>())
+                .Where(d => d != null && d.CanonicalId.HasValue && !string.IsNullOrWhiteSpace(d.Title))
+                .GroupBy(d => TalearrTitleNormalizer.NormalizeFull(d.Title), StringComparer.Ordinal)
+                .Where(g => g.Key.Length > 0)
+                .ToDictionary(g => g.Key, g => g.Select(d => d.CanonicalId.Value).ToHashSet(), StringComparer.Ordinal);
+
+            static bool Extends(string key, string target)
+            {
+                return key.Length > 0 && target.Length > 0 &&
+                       (string.Equals(key, target, StringComparison.Ordinal) || key.StartsWith(target + " ", StringComparison.Ordinal));
+            }
+
+            bool HasPlace(List<HardcoverBookRecord> group, string seriesName, decimal position)
+            {
+                return group
+                    .SelectMany(r => r.Series ?? new List<HardcoverBookSeriesRecord>())
+                    .Any(s => s != null && !s.Compilation && s.Position == position &&
+                              series != null && series.TryGetValue(s.SeriesId, out var record) &&
+                              TalearrSeriesTitleCleaner.MatchesSeries(seriesName, record?.Name));
+            }
+
+            foreach (var key in order.ToList())
+            {
+                if (key.StartsWith("#", StringComparison.Ordinal) || !groups.TryGetValue(key, out var group))
+                {
+                    continue;
+                }
+
+                var targets = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var record in group)
+                {
+                    if (!TalearrSeriesTitleCleaner.TrySplitSeriesPlace(record.Title, out var baseTitle, out var seriesName, out var number) ||
+                        !decimal.TryParse(number, NumberStyles.Number, CultureInfo.InvariantCulture, out var position))
+                    {
+                        continue;
+                    }
+
+                    var baseKey = TalearrTitleNormalizer.NormalizeFull(baseTitle);
+                    targets.UnionWith(order.Where(other => other != key &&
+                                                           !other.StartsWith("#", StringComparison.Ordinal) &&
+                                                           groups.TryGetValue(other, out var candidate) &&
+                                                           Extends(baseKey, other) &&
+                                                           HasPlace(candidate, seriesName, position)));
+                }
+
+                if (targets.Count == 0 && duplicateTitles.TryGetValue(key, out var canonicalIds))
+                {
+                    targets.UnionWith(order.Where(other => other != key &&
+                                                           !other.StartsWith("#", StringComparison.Ordinal) &&
+                                                           groups.TryGetValue(other, out var candidate) &&
+                                                           Extends(key, other) &&
+                                                           candidate.Any(r => canonicalIds.Contains(r.Id))));
+                }
+
+                if (targets.Count != 1)
+                {
+                    continue;
+                }
+
+                var target = groups[targets.First()];
+                var ownPlaces = group.SelectMany(r => r.Series ?? new List<HardcoverBookSeriesRecord>()).Any(s => s != null && !s.Compilation && s.Position.HasValue);
+                if (ownPlaces && !SameSeriesPlace(group, target))
+                {
+                    continue;
+                }
+
+                target.AddRange(group.Where(r => target.All(t => t.Id != r.Id)));
+                groups.Remove(key);
+                order.Remove(key);
             }
         }
 

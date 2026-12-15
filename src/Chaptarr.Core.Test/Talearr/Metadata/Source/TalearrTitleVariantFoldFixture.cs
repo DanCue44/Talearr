@@ -124,6 +124,104 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
             Assert.That(folded.Select(b => b.Id), Is.EqualTo(new[] { 1, 2, 3, 4 }));
         }
 
+        private static Dictionary<int, HardcoverSeriesRecord> SeriesNames(params (int Id, string Name)[] series)
+        {
+            return series.ToDictionary(s => s.Id, s => new HardcoverSeriesRecord { Id = s.Id, Name = s.Name });
+        }
+
+        [Test]
+        public void a_listing_titled_with_its_series_place_folds_into_the_book_in_that_place()
+        {
+            // Hardcover data for Andrew Rowe, December 2026 (issue #17): the listings have no
+            // series link of their own.
+            var aliases = new Dictionary<int, List<int>>();
+            var folded = TalearrHardcoverMapper.FoldTitleVariants(new[]
+            {
+                InSeries(Book(445659, "Sufficiently Advanced Magic", 1072, 31446681), 5985, 1),
+                InSeries(Book(446559, "On the Shoulders of Titans", 526, 8234729), 5985, 2),
+                InSeries(Book(446518, "The Torch that Ignites the Stars", 395, 31446690), 5985, 3),
+                Book(3190956, "On The Shoulders of Titans: Arcane Ascension, Book 2", 1, 33579008),
+                Book(3190957, "Sufficiently Advanced Magic: Arcane Ascension, Book 1", 1, 33579009)
+            }, aliases, SeriesNames((5985, "Arcane Ascension")));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(folded.Select(b => b.Id), Is.EqualTo(new[] { 445659, 446559, 446518 }));
+                Assert.That(folded[1].Title, Is.EqualTo("On the Shoulders of Titans"));
+                Assert.That(folded[1].Editions.Select(e => e.Id), Is.EquivalentTo(new[] { 8234729, 33579008 }));
+                Assert.That(aliases[446559], Is.EqualTo(new[] { 3190956 }));
+                Assert.That(aliases[445659], Is.EqualTo(new[] { 3190957 }));
+            });
+        }
+
+        [Test]
+        public void a_listing_with_a_subtitle_and_its_series_place_folds_into_the_book_in_that_place()
+        {
+            // Aleron Kong on Hardcover: "The Land: Raiders" is Chaos Seeds 6
+            var aliases = new Dictionary<int, List<int>>();
+            var folded = TalearrHardcoverMapper.FoldTitleVariants(new[]
+            {
+                InSeries(Book(427586, "The Land: Founding", 462, 1), 1000, 1),
+                InSeries(Book(446391, "The Land: Raiders", 229, 2), 1000, 6),
+                Book(3190973, "The Land: Raiders: A LitRPG Saga: Chaos Seeds, Book 6", 1, 3)
+            }, aliases, SeriesNames((1000, "Chaos Seeds")));
+
+            Assert.That(folded.Select(b => b.Id), Is.EqualTo(new[] { 427586, 446391 }));
+            Assert.That(aliases[446391], Is.EqualTo(new[] { 3190973 }));
+        }
+
+        [Test]
+        public void a_listing_titled_like_a_hardcover_duplicate_of_the_book_folds_into_it()
+        {
+            var duplicates = new[]
+            {
+                new HardcoverBookRecord { Id = 2939203, Title = "The Land: Monsters: A LitRPG Saga", CanonicalId = 446372, BookStatusId = 4 },
+                new HardcoverBookRecord { Id = 988437, Title = "The Land", CanonicalId = 427586, BookStatusId = 4 }
+            };
+
+            var aliases = new Dictionary<int, List<int>>();
+            var folded = TalearrHardcoverMapper.FoldTitleVariants(new[]
+            {
+                InSeries(Book(427586, "The Land: Founding", 462, 1), 1000, 1),
+                InSeries(Book(446372, "The Land: Monsters", 156, 2), 1000, 8),
+                Book(3190972, "The Land: Monsters: A LitRPG Saga", 1, 3),
+                Book(5, "The Land", 3, 4)
+            }, aliases, SeriesNames((1000, "Chaos Seeds")), duplicates);
+
+            // "The Land" is a Hardcover duplicate of "The Land: Founding" but not that title with
+            // more after it, so it stays a book of its own.
+            Assert.That(folded.Select(b => b.Id), Is.EqualTo(new[] { 427586, 446372, 5 }));
+            Assert.That(aliases[446372], Is.EqualTo(new[] { 3190972 }));
+        }
+
+        [Test]
+        public void a_listing_naming_another_place_or_series_stays_its_own_book()
+        {
+            var folded = TalearrHardcoverMapper.FoldTitleVariants(new[]
+            {
+                InSeries(Book(446559, "On the Shoulders of Titans", 526, 11), 5985, 2),
+                Book(2, "On the Shoulders of Titans: Arcane Ascension, Book 3", 1, 21),
+                Book(3, "On the Shoulders of Titans: Dune, Book 2", 1, 31),
+                InSeries(Book(4, "On the Shoulders of Titans: Arcane Ascension, Book 2", 1, 41), 77, 1)
+            }, new Dictionary<int, List<int>>(), SeriesNames((5985, "Arcane Ascension"), (77, "Other")));
+
+            Assert.That(folded.Select(b => b.Id), Is.EqualTo(new[] { 446559, 2, 3, 4 }));
+        }
+
+        [Test]
+        public void a_listing_matching_two_books_stays_its_own_book()
+        {
+            // Two books in the same place of one series (a Hardcover data mistake): no guess
+            var folded = TalearrHardcoverMapper.FoldTitleVariants(new[]
+            {
+                InSeries(Book(1, "Dune", 10, 11), 9, 1),
+                InSeries(Book(2, "Dune Messiah", 10, 21), 9, 1),
+                Book(3, "Dune Messiah: Dune Saga, Book 1", 1, 31)
+            }, new Dictionary<int, List<int>>(), SeriesNames((9, "Dune Saga")));
+
+            Assert.That(folded.Select(b => b.Id), Is.EqualTo(new[] { 1, 2, 3 }));
+        }
+
         [Test]
         public void compilations_are_not_folded()
         {

@@ -76,6 +76,7 @@ namespace NzbDrone.Core.Books
         private readonly IMainDatabase _mainDatabase;
         private readonly ITalearrMergeRedirectStore _mergeRedirects;
         private readonly ITalearrAuthorCatalogStore _catalogStore;
+        private readonly ITalearrMergeService _mergeService;
         private readonly Logger _logger;
         private BookRefreshMatchingIndex _bookRefreshMatchingIndex;
         private List<Book> _authorRefreshRehomeBlueprint;
@@ -109,7 +110,8 @@ namespace NzbDrone.Core.Books
                                     IEditionSelector editionSelector = null,
                                     IMainDatabase mainDatabase = null,
                                     ITalearrMergeRedirectStore mergeRedirects = null,
-                                    ITalearrAuthorCatalogStore catalogStore = null)
+                                    ITalearrAuthorCatalogStore catalogStore = null,
+                                    ITalearrMergeService mergeService = null)
         : base(logger)
         {
             _authorInfo = authorInfo;
@@ -136,6 +138,7 @@ namespace NzbDrone.Core.Books
             _mainDatabase = mainDatabase;
             _mergeRedirects = mergeRedirects;
             _catalogStore = catalogStore;
+            _mergeService = mergeService;
         }
 
         public IDisposable EnterAuthorBookWriteGate(string context)
@@ -1541,6 +1544,12 @@ namespace NzbDrone.Core.Books
             {
                 var books = _bookService.GetBooksForRefresh(entity.Id, foreignIds: null);
                 HydrateLocalChildrenForRefresh(entity, books);
+                if (MergeListingCopies(entity, books, remoteChildren))
+                {
+                    books = _bookService.GetBooksForRefresh(entity.Id, foreignIds: null);
+                    HydrateLocalChildrenForRefresh(entity, books);
+                }
+
                 ApplyMergeRedirects(entity, books, remoteChildren);
                 AttachStaleIdentityBooks(entity, books, remoteChildren);
                 return books;
@@ -1563,6 +1572,47 @@ namespace NzbDrone.Core.Books
                 {
                     _logger.Warn(ex, "[TALEARR-STALE-ID] Unable to match books with old ids for author '{0}'; the normal refresh rules apply", entity?.Name);
                 }
+            }
+
+            // Talearr #17: a row added for a Hardcover listing of a book ("On The Shoulders of Titans:
+            // Arcane Ascension, Book 2"), which may hold the book's files after the edition re-home,
+            // is merged into the book's own row before matching (TalearrListingCopyRepair). The
+            // book's row stays, with its monitoring and history; files and editions move to it.
+            private bool MergeListingCopies(Author entity, List<Book> localBooks, List<Book> remoteChildren)
+            {
+                if (_mergeService == null || localBooks == null || localBooks.Count < 2 || remoteChildren == null || remoteChildren.Count == 0)
+                {
+                    return false;
+                }
+
+                var merged = false;
+                try
+                {
+                    foreach (var (target, source) in TalearrListingCopyRepair.FindPairs(localBooks, remoteChildren, HasLocalBookInstancePreservationMarker))
+                    {
+                        try
+                        {
+                            _mergeService.MergeBooks(new TalearrMergeRequest { TargetId = target.Id, SourceIds = new List<int> { source.Id }, Force = true });
+                            merged = true;
+                            _logger.Info("[TALEARR-LISTING-COPY] '{0}' (book row {1}) is a Hardcover listing of '{2}' (book row {3}) for author '{4}'; merged into book row {3}, files and monitoring kept",
+                                source.Title,
+                                source.Id,
+                                target.Title,
+                                target.Id,
+                                entity?.Name ?? "Unknown");
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.Warn(ex, "[TALEARR-LISTING-COPY] Could not merge '{0}' (book row {1}) into '{2}' (book row {3})", source.Title, source.Id, target.Title, target.Id);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, "[TALEARR-LISTING-COPY] Unable to look for listing copies for author '{0}'; the normal refresh rules apply", entity?.Name);
+                }
+
+                return merged;
             }
 
             // Talearr: ids of book rows removed by the merge tool point at the kept row, so the

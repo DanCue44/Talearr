@@ -165,5 +165,27 @@ namespace Chaptarr.Core.Test.Talearr.Naming
         {
             Assert.That(TalearrSeriesTitleCleaner.MatchesSeries(text, series), Is.EqualTo(expected));
         }
+
+        [TestCase("On The Shoulders of Titans: Arcane Ascension, Book 2", "On The Shoulders of Titans", "Arcane Ascension", "2")]
+        [TestCase("The Land: Raiders: A LitRPG Saga: Chaos Seeds, Book 6", "The Land: Raiders: A LitRPG Saga", "Chaos Seeds", "6")]
+        [TestCase("Viridian Gate Online: The Lich Priest: The Viridian Gate Archives, Book 5", "Viridian Gate Online: The Lich Priest", "The Viridian Gate Archives", "5")]
+        [TestCase("The Final Empire (Mistborn #1)", "The Final Empire", "Mistborn", "1")]
+        public void should_split_a_trailing_series_place(string title, string baseTitle, string series, string number)
+        {
+            Assert.That(TalearrSeriesTitleCleaner.TrySplitSeriesPlace(title, out var splitBase, out var splitSeries, out var splitNumber), Is.True);
+            Assert.That(splitBase, Is.EqualTo(baseTitle));
+            Assert.That(splitSeries, Is.EqualTo(series));
+            Assert.That(splitNumber, Is.EqualTo(number));
+        }
+
+        [TestCase("On the Shoulders of Titans")]
+        [TestCase("Fist of Orion: Book 2")]
+        [TestCase("Lightlark, Book 1")]
+        [TestCase("Arcane Ascension, Book 2")]
+        [TestCase("Sapiens: A Brief History of Humankind")]
+        public void should_not_split_without_a_named_series_place(string title)
+        {
+            Assert.That(TalearrSeriesTitleCleaner.TrySplitSeriesPlace(title, out _, out _, out _), Is.False);
+        }
     }
 }
