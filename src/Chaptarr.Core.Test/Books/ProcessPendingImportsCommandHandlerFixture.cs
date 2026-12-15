@@ -292,7 +292,8 @@ namespace Chaptarr.Core.Test.Books
             IBookService bookService = null,
             IProvideBookInfo bookInfo = null,
             ITalearrSourcePayloads talearrSource = null,
-            IEditionService editionService = null)
+            IEditionService editionService = null,
+            ITalearrAudibleSourceSettings audibleSettings = null)
         {
             author ??= new Author { Id = 42, Name = "Existing Author" };
 
@@ -320,7 +321,67 @@ namespace Chaptarr.Core.Test.Books
                 eventAggregator,
                 LogManager.GetCurrentClassLogger(),
                 talearrSource: talearrSource,
-                editionService: editionService);
+                editionService: editionService,
+                talearrAudibleSettings: audibleSettings);
+        }
+
+        private sealed class RecordingAudibleSettings : ITalearrAudibleSourceSettings
+        {
+            public List<(string Author, string Asin)> Kept { get; } = new();
+
+            public bool FillEnabled => true;
+            public void SetFillEnabled(bool enabled)
+            {
+            }
+
+            public TalearrAudiobookSource GetAuthorSource(string foreignAuthorId) => TalearrAudiobookSource.Hardcover;
+            public bool SetAuthorSource(string foreignAuthorId, TalearrAudiobookSource source) => false;
+            public IReadOnlyCollection<string> GetAudibleAuthors() => new List<string>();
+            public IReadOnlyCollection<string> GetKeptBooks(string foreignAuthorId) => Kept.Where(k => k.Author == foreignAuthorId).Select(k => k.Asin).ToList();
+            public void KeepBook(string foreignAuthorId, string asin) => Kept.Add((foreignAuthorId, asin));
+            public void ForgetBook(string asin)
+            {
+            }
+        }
+
+        // Talearr #29: a request whose Audible-only book row was deleted before it finished keeps
+        // the book in its author's catalog again, so the retry can find it.
+        [Test]
+        public void a_pending_audible_request_keeps_its_book_in_the_author_catalog_before_each_attempt()
+        {
+            var pending = Pending(3);
+            pending.ProviderId = "hc:1071930";
+            pending.AudiobookStatus = PendingImportStatus.Pending;
+            pending.EbookStatus = PendingImportStatus.NotRequested;
+            pending.AudiobookMonitored = true;
+            pending.AudiobookBooksToMonitor = @"[""az:1666145408"", ""hc:123""]";
+
+            var pendingImportService = new StubPendingAuthorImportService();
+            pendingImportService.DueResponses.Enqueue(new List<PendingAuthorImport> { pending });
+            var audible = new RecordingAudibleSettings();
+
+            BuildHandler(pendingImportService, new RecordingCommandQueue(), new RecordingEventAggregator(),
+                author: new Author { Id = 81, Name = "Nathan Hystad", HardcoverAuthorId = "hc:1071930" },
+                audibleSettings: audible).Execute(new ProcessPendingImportsCommand());
+
+            Assert.That(audible.Kept, Is.EqualTo(new List<(string, string)> { ("hc:1071930", "1666145408") }));
+        }
+
+        [Test]
+        public void a_pending_request_for_a_goodreads_author_keeps_no_audible_book()
+        {
+            var pending = Pending(4);
+            pending.AudiobookStatus = PendingImportStatus.Pending;
+            pending.AudiobookBooksToMonitor = @"[""az:1666145408""]";
+
+            var pendingImportService = new StubPendingAuthorImportService();
+            pendingImportService.DueResponses.Enqueue(new List<PendingAuthorImport> { pending });
+            var audible = new RecordingAudibleSettings();
+
+            BuildHandler(pendingImportService, new RecordingCommandQueue(), new RecordingEventAggregator(),
+                audibleSettings: audible).Execute(new ProcessPendingImportsCommand());
+
+            Assert.That(audible.Kept, Is.Empty);
         }
 
         [TestCase(false)]

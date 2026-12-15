@@ -34,6 +34,7 @@ namespace NzbDrone.Core.Books.Commands
         private readonly ITalearrOwnedBooks _ownedBooks;
         private readonly ITalearrSourcePayloads _talearrSource;
         private readonly IEditionService _editionService;
+        private readonly ITalearrAudibleSourceSettings _talearrAudibleSettings;
 
         // Talearr: a request that names its book by another provider's id (Goodreads) and still
         // has no match in the author's Hardcover catalog after this many attempts (about two
@@ -51,9 +52,11 @@ namespace NzbDrone.Core.Books.Commands
             Logger logger,
             ITalearrOwnedBooks ownedBooks = null,
             ITalearrSourcePayloads talearrSource = null,
-            IEditionService editionService = null)
+            IEditionService editionService = null,
+            ITalearrAudibleSourceSettings talearrAudibleSettings = null)
         {
             _editionService = editionService;
+            _talearrAudibleSettings = talearrAudibleSettings;
             _ownedBooks = ownedBooks;
             _talearrSource = talearrSource;
             _pendingImportService = pendingImportService;
@@ -239,6 +242,8 @@ namespace NzbDrone.Core.Books.Commands
 
                 // Import the author - but with a flag to prevent re-queuing on failure
                 config.IsFromQueue = true;
+
+                KeepRequestedAudibleBooks(item);
 
                 var addedAuthor = await _authorLibraryService.AddAuthorAsync(item.ProviderId, config);
 
@@ -582,6 +587,36 @@ namespace NzbDrone.Core.Books.Commands
                     MediaType = mediaType,
                     Search = searchIds.Contains(providerId, StringComparer.OrdinalIgnoreCase)
                 });
+            }
+        }
+
+        // Talearr #29: an audiobook only Audible lists (az:{ASIN}) is in its Hardcover author's
+        // catalog only while it is kept there (AddBookService). Deleting its book row forgets it,
+        // so a request whose row was deleted before it finished (0.18.85 and earlier, when the
+        // row's editions held an ignored term) would wait for a book that never comes back.
+        private void KeepRequestedAudibleBooks(PendingAuthorImport item)
+        {
+            if (_talearrAudibleSettings == null ||
+                item?.ProviderId?.StartsWith("hc:", StringComparison.OrdinalIgnoreCase) != true ||
+                !item.HasAudiobook())
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (var target in GetRequestedWorks(item).Where(target => target.MediaType == BookMediaType.Audiobook))
+                {
+                    var asin = TalearrAudibleBookRequests.Asin(target.ProviderId);
+                    if (asin != null)
+                    {
+                        _talearrAudibleSettings.KeepBook(item.ProviderId, asin);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Could not keep the requested Audible audiobooks for pending import {0}", item?.Id);
             }
         }
 
