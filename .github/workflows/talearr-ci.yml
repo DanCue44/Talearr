@@ -34,9 +34,18 @@ jobs:
       DOTNET_NOLOGO: 1
     steps:
       - name: Toolchain - python3, ffmpeg
+        # Ubuntu's own servers sometimes list a new security update before every one of them
+        # holds the files (404 on install). Try twice, then switch to a university mirror.
         run: |
-          apt-get update -q
-          apt-get install -y -q --no-install-recommends python3 ffmpeg xz-utils
+          install() {
+            apt-get update -q && apt-get install -y -q --no-install-recommends python3 ffmpeg xz-utils
+          }
+          install || { sleep 20; install; } || {
+            echo "Ubuntu servers are missing files, switching to mirrors.mit.edu"
+            sed -i -E 's#https?://(security|archive)\.ubuntu\.com/ubuntu/?#http://mirrors.mit.edu/ubuntu/#g' \
+              /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
+            install
+          }
           rm -rf /var/lib/apt/lists/*
 
       - uses: actions/checkout@v4
