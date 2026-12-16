@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using NLog;
 using NzbDrone.Core.MetadataSource.BookInfo.V5;
+using NzbDrone.Core.Talearr.Titles;
 
 namespace NzbDrone.Core.Talearr.Metadata.Source
 {
@@ -45,14 +46,17 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         private readonly ITalearrAudibleFill _audibleFill;
         private readonly Logger _logger;
         private readonly Func<DateTime> _clock;
+        private readonly ITalearrTitleSettingsService _titleSettings;
 
         public TalearrSourcePayloads(ITalearrMetadataSourceSettingsService settings,
                                      ITalearrHardcoverMetadataClient hardcover,
                                      ITalearrSourceGapFill gapFill,
                                      ITalearrAudibleFill audibleFill,
-                                     Logger logger)
+                                     Logger logger,
+                                     ITalearrTitleSettingsService titleSettings = null)
             : this(settings, hardcover, gapFill, audibleFill, logger, () => DateTime.UtcNow)
         {
+            _titleSettings = titleSettings;
         }
 
         internal TalearrSourcePayloads(ITalearrMetadataSourceSettingsService settings,
@@ -68,6 +72,18 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             _audibleFill = audibleFill;
             _logger = logger;
             _clock = clock;
+        }
+
+        private bool JoinSameNameSeries()
+        {
+            try
+            {
+                return _titleSettings?.Get().JoinSameNameSeries ?? true;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
         }
 
         public bool IsActive => _settings?.GetSource() == TalearrMetadataSource.Talearr && _hardcover?.IsConfigured == true;
@@ -117,7 +133,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         public V5AuthorResponse GetAuthor(int hardcoverAuthorId, bool useCache = true)
         {
             var catalog = _hardcover.GetAuthorCatalog(hardcoverAuthorId, useCache);
-            var response = TalearrHardcoverMapper.BuildAuthorResponse(catalog);
+            var response = TalearrHardcoverMapper.BuildAuthorResponse(catalog, JoinSameNameSeries());
             if (response == null)
             {
                 return null;

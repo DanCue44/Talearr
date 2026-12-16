@@ -14,6 +14,7 @@ namespace Chaptarr.Api.V1.Config
     public class TalearrTitlesConfigResource : RestResource
     {
         public bool CleanSeriesFromTitles { get; set; }
+        public bool JoinSameNameSeries { get; set; } = true;
         public bool AudiobookOnly { get; set; }
     }
 
@@ -37,6 +38,9 @@ namespace Chaptarr.Api.V1.Config
         [HttpGet]
         public TalearrTitlesConfigResource GetConfig()
         {
+            // #29: Settings > Metadata is the only page that reads this, so opening it hides the
+            // one-time notice about joined series.
+            _settingsService.MarkSeriesJoinNoticeSeen();
             return ToResource(_settingsService.Get());
         }
 
@@ -45,7 +49,8 @@ namespace Chaptarr.Api.V1.Config
         {
             var saved = _settingsService.Save(new TalearrTitleSettings
             {
-                CleanSeriesFromTitles = resource?.CleanSeriesFromTitles == true
+                CleanSeriesFromTitles = resource?.CleanSeriesFromTitles == true,
+                JoinSameNameSeries = resource?.JoinSameNameSeries != false
             });
 
             _audiobookOnly?.Save(resource?.AudiobookOnly == true);
@@ -59,6 +64,7 @@ namespace Chaptarr.Api.V1.Config
             {
                 Id = 1,
                 CleanSeriesFromTitles = settings.CleanSeriesFromTitles,
+                JoinSameNameSeries = settings.JoinSameNameSeries,
                 AudiobookOnly = TalearrAudiobookOnlySettingsService.Resolve(_audiobookOnly)
             };
         }

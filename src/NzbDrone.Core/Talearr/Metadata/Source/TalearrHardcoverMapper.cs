@@ -103,7 +103,8 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             return string.IsNullOrWhiteSpace(details) ? null : details.Trim();
         }
 
-        public static V5AuthorResponse BuildAuthorResponse(HardcoverAuthorCatalog catalog)
+        // joinSameNameSeries: the Settings > Metadata switch (#29), on by default.
+        public static V5AuthorResponse BuildAuthorResponse(HardcoverAuthorCatalog catalog, bool joinSameNameSeries = true)
         {
             if (catalog?.Author == null)
             {
@@ -149,7 +150,10 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             }
 
             var series = BuildSeries(catalog);
-            JoinSameNameSeries(series);
+            if (joinSameNameSeries)
+            {
+                JoinSameNameSeries(series);
+            }
 
             var lastUpdated = new[] { catalog.Author.UpdatedAt }
                 .Concat((catalog.Books ?? new List<HardcoverBookRecord>()).Select(b => b.UpdatedAt))

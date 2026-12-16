@@ -30,6 +30,12 @@ namespace Chaptarr.Core.Test.Talearr.Titles
             Settings = settings.Clone();
             return Settings.Clone();
         }
+
+        public bool NoticeSeen { get; set; }
+
+        public bool SeriesJoinNoticeSeen() => NoticeSeen;
+
+        public void MarkSeriesJoinNoticeSeen() => NoticeSeen = true;
     }
 
     internal sealed class FakeTitleLibrary : ITalearrTitleLibrary
