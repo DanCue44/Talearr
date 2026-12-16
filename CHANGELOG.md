@@ -2,6 +2,13 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.87 - 2026-12-16
+
+### Fixed
+- An author in your library is no longer renamed to a second, broken Hardcover entry for the same person (such as "Nathan Hystad, Nathan Hystad"). This happened when a request or the metadata server pointed at that entry. An author already renamed this way moves back to its proper entry and name on the next author refresh, with its books, files and monitoring. There is no need to delete and re-add the author (#29).
+- A series that Hardcover lists more than once for an author under the same name now shows as one series, so a box set sits with the rest of its series (#29).
+- An audiobook added from an Audible search is no longer dropped on a later refresh because its title holds one of the metadata profile's ignored terms (#29).
+
 ## 0.18.86 - 2026-12-15
 
 ### Fixed
