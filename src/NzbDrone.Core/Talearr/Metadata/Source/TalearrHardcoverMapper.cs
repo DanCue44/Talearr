@@ -149,6 +149,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             }
 
             var series = BuildSeries(catalog);
+            JoinSameNameSeries(series);
 
             var lastUpdated = new[] { catalog.Author.UpdatedAt }
                 .Concat((catalog.Books ?? new List<HardcoverBookRecord>()).Select(b => b.UpdatedAt))
@@ -695,6 +696,53 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             }
 
             return result;
+        }
+
+        // Talearr #29: Hardcover can hold one series several times for an author ("Baldwin's
+        // Legacy" as hc:56800 with books 1, 4, 5, 6, hc:202294 with 1 and 3, and hc:315403 with
+        // only the boxed set), which showed as three groups of the same name, the boxed set alone
+        // in one of them. Series whose names match (TalearrAudibleMerge.SeriesNameKey) are one
+        // series: the one with the most books keeps its id and takes the others' books it does
+        // not list yet.
+        internal static void JoinSameNameSeries(List<V5Series> series)
+        {
+            if (series == null || series.Count < 2)
+            {
+                return;
+            }
+
+            var groups = series
+                .Where(s => s != null)
+                .GroupBy(s => TalearrAudibleMerge.SeriesNameKey(s.Name))
+                .Where(g => g.Key.Length > 0 && g.Count() > 1)
+                .ToList();
+
+            foreach (var group in groups)
+            {
+                var ordered = group
+                    .OrderByDescending(s => s.Books?.Count ?? 0)
+                    .ThenBy(s => s.Id, StringComparer.Ordinal)
+                    .ToList();
+                var kept = ordered[0];
+                kept.Books ??= new List<V5SeriesBook>();
+
+                foreach (var other in ordered.Skip(1))
+                {
+                    foreach (var member in other.Books ?? new List<V5SeriesBook>())
+                    {
+                        if (member?.BookId != null && kept.Books.All(k => k?.BookId != member.BookId))
+                        {
+                            kept.Books.Add(member);
+                        }
+                    }
+
+                    kept.Numbered |= other.Numbered;
+                    series.Remove(other);
+                }
+
+                kept.TotalBooks = Math.Max(kept.TotalBooks, kept.Books.Count);
+                kept.PrimaryBooks = Math.Max(kept.PrimaryBooks, kept.Books.Count(m => m.IsPrimary == true));
+            }
         }
 
         // A main entry: a whole-number position that is not a compilation. Novellas sit at

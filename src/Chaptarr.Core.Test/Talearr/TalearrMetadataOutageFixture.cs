@@ -226,7 +226,7 @@ namespace Chaptarr.Core.Test.Talearr
             var getSkyhookData = typeof(RefreshAuthorService).GetMethod("GetSkyhookData", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(getSkyhookData, Is.Not.Null);
 
-            var remote = getSkyhookData.Invoke(service, new object[] { author, false, null, false, null });
+            var remote = getSkyhookData.Invoke(service, new object[] { author, false, null, false, null, true });
 
             Assert.That(remote, Is.Null, "no remote data means the refresh is skipped, not applied as an empty catalog");
             Assert.That(authorInfo.RefreshCalls, Is.EqualTo(1));

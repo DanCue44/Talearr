@@ -64,6 +64,10 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         // 100 authors. Authors Hardcover does not know are missing from the result.
         Dictionary<int, HardcoverAuthorSignature> GetAuthorSignatures(IReadOnlyCollection<int> hardcoverAuthorIds);
 
+        // Authors whose name is exactly this name, or whose slug is this name's slug (#29: finding
+        // the proper entry when Hardcover lists an author twice). One request, at most 10 rows.
+        List<HardcoverAuthorSignature> FindAuthorsByName(string name);
+
         // The authors credited on a book (primary roles first), for single-book lookups. Null
         // when Hardcover has no such book; a deduped book answers for its canonical book.
         HardcoverBookAuthors GetBookAuthors(int hardcoverBookId);
@@ -109,6 +113,16 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         internal const string AuthorSignaturesQuery = @"
             query TalearrAuthorSignatures($ids: [Int!]!, $limit: Int!) {
                 authors(where: { id: { _in: $ids } }, limit: $limit) {
+                    id
+                    name
+                    books_count
+                    updated_at
+                }
+            }";
+
+        internal const string AuthorsByNameQuery = @"
+            query TalearrAuthorsByName($name: String!, $slug: String!) {
+                authors(where: { _or: [{ name: { _eq: $name } }, { slug: { _eq: $slug } }] }, limit: 10) {
                     id
                     name
                     books_count
@@ -378,6 +392,29 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             }
 
             return result;
+        }
+
+        public List<HardcoverAuthorSignature> FindAuthorsByName(string name)
+        {
+            RequireToken();
+
+            var trimmed = (name ?? string.Empty).Trim();
+            var slug = TalearrHardcoverAuthorEntry.Slug(trimmed);
+            if (trimmed.Length == 0 || slug.Length == 0)
+            {
+                return new List<HardcoverAuthorSignature>();
+            }
+
+            return Query(AuthorsByNameQuery, new { name = trimmed, slug }, "authors")
+                .Select(row => new HardcoverAuthorSignature
+                {
+                    AuthorId = row.Value<int?>("id") ?? 0,
+                    Name = row.Value<string>("name"),
+                    BooksCount = row.Value<int?>("books_count") ?? 0,
+                    UpdatedAt = Date(row, "updated_at")
+                })
+                .Where(a => a.AuthorId > 0)
+                .ToList();
         }
 
         public HardcoverBookAuthors GetBookAuthors(int hardcoverBookId)

@@ -25,6 +25,13 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                 return true;
             }
 
+            // #29: "nathan hystad nathan hystad" (a broken Hardcover entry) is not "nathan hystad"
+            // with middle names.
+            if (TalearrHardcoverAuthorEntry.IsDoubledName(normalizedA) != TalearrHardcoverAuthorEntry.IsDoubledName(normalizedB))
+            {
+                return false;
+            }
+
             var a = Tokens(normalizedA);
             var b = Tokens(normalizedB);
             if (a.Length < 2 || b.Length < 2)

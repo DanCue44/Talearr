@@ -174,6 +174,7 @@ namespace NzbDrone.Core.Books.Services
         private readonly IEditionMetadataProfileFilter _editionMetadataProfileFilter;
         private readonly IRefreshAuthorService _refreshAuthorService;
         private readonly ITalearrAuthorCatalogStore _catalogStore;
+        private readonly ITalearrHardcoverEntryRepair _hardcoverEntries;
         private readonly Logger _logger;
 
         public AuthorLibraryService(
@@ -197,7 +198,8 @@ namespace NzbDrone.Core.Books.Services
             Logger logger,
             IEditionSelector editionSelector = null,
             IRefreshAuthorService refreshAuthorService = null,
-            ITalearrAuthorCatalogStore catalogStore = null)
+            ITalearrAuthorCatalogStore catalogStore = null,
+            ITalearrHardcoverEntryRepair hardcoverEntries = null)
         {
             _authorService = authorService;
             _authorInfo = authorInfo;
@@ -219,6 +221,7 @@ namespace NzbDrone.Core.Books.Services
             _editionMetadataProfileFilter = editionMetadataProfileFilter;
             _refreshAuthorService = refreshAuthorService;
             _catalogStore = catalogStore;
+            _hardcoverEntries = hardcoverEntries;
             _logger = logger;
             _editionSelector = editionSelector ?? new EditionSelector(logger);
         }
@@ -260,7 +263,7 @@ namespace NzbDrone.Core.Books.Services
             // Found by its Hardcover id: the fetched data is already Hardcover's catalog, but the
             // request can still name its book by a Goodreads id (Allseerr adds by the library
             // author with the lookup's Goodreads book id).
-            if (TalearrSourcePayloads.TryParseId(providerId, out _))
+            if (TalearrSourcePayloads.TryParseId(providerId, out _) && !IsDoubtfulHardcoverEntry(existingAuthor, fetched))
             {
                 if (fetched != null)
                 {
@@ -590,7 +593,7 @@ namespace NzbDrone.Core.Books.Services
             try
             {
                 // Provider IDs are identity. Display names are not: distinct authors can share one.
-                var existingAuthor = FindExistingAuthor(providerId, author);
+                var existingAuthor = FindExistingAuthor(providerId, author) ?? FindLibraryAuthorForBrokenEntry(author);
                 if (existingAuthor != null)
                 {
                     // Talearr: an author already in the library keeps its catalog mode.
@@ -608,6 +611,7 @@ namespace NzbDrone.Core.Books.Services
 
                 if (existingAuthor != null)
                 {
+                    existingAuthor = AdoptHardcoverEntry(existingAuthor, author);
                     author = await RefreshSourceBlobAsync(existingAuthor, providerId, author, config);
                     var handledAuthor = await HandleExistingAuthorAsync(existingAuthor, author, config);
                     return await QueueMissingRequestedWorks(handledAuthor, providerId, config);
@@ -1250,6 +1254,35 @@ namespace NzbDrone.Core.Books.Services
             _bookService.RefreshProviderAliases(book);
         }
 
+        // Talearr #29: a request under Hardcover's broken entry for an author ("Nathan Hystad,
+        // Nathan Hystad") shares no id with the library author once that author is on the proper
+        // entry. It is the library author found through the proper entry, or by the name written
+        // once, and not a new author.
+        private Author FindLibraryAuthorForBrokenEntry(Author remoteAuthor)
+        {
+            if (remoteAuthor == null || !TalearrHardcoverAuthorEntry.IsDoubledName(remoteAuthor.Name))
+            {
+                return null;
+            }
+
+            var properId = _hardcoverEntries?.FindProperEntry(remoteAuthor.Name, remoteAuthor.HardcoverAuthorId, remoteAuthor.Name);
+            var existing = properId == null ? null : FindExistingAuthorByProviderId(properId);
+            if (existing == null)
+            {
+                var single = TalearrHardcoverAuthorEntry.SingleName(remoteAuthor.Name);
+                var byName = _authorService.FindByName(single);
+                existing = byName != null && TalearrHardcoverAuthorEntry.NamesMatch(byName.Name, single) ? byName : null;
+            }
+
+            if (existing != null)
+            {
+                _logger.Info("Hardcover author {0} ({1}) is the library author {2} ({3})",
+                    remoteAuthor.Name, remoteAuthor.HardcoverAuthorId, existing.Name, existing.HardcoverAuthorId ?? "no Hardcover id");
+            }
+
+            return existing;
+        }
+
         private Author FindExistingAuthor(string requestedProviderId, Author remoteAuthor)
         {
             // 1) Requested provider ID (caller's intent)
@@ -1333,21 +1366,33 @@ namespace NzbDrone.Core.Books.Services
 
         private async Task<Author> HandleExistingAuthorAsync(Author existingAuthor, Author remoteAuthor, MonitoringConfig config)
         {
-            existingAuthor = MergeMissingProviderIds(existingAuthor, remoteAuthor);
-
-            // Talearr #10: Hardcover can list one author twice ("Dietmar Wehr" and "Dietmar Arthur
-            // Wehr"). When the other entry finds the library author through a shared id, the
-            // library author keeps its own name and details; it refreshes from its own entry, and
-            // taking the other's renamed it back and forth.
-            if (IsOtherHardcoverEntry(existingAuthor, remoteAuthor))
+            // Talearr #29: a request or pending import under a broken Hardcover entry ("Nathan
+            // Hystad, Nathan Hystad", 1 book) that finds the library author through a shared id
+            // must not hand that entry, or its doubled name, to the library author
+            // (AdoptHardcoverEntry already gave it the proper entry when there is a clear one).
+            if (IsDoubtfulHardcoverEntry(existingAuthor, remoteAuthor))
             {
-                _logger.Info("Hardcover author {0} ({1}) is the library author {2} ({3}) under another Hardcover entry; keeping the library author's details",
-                    remoteAuthor.Name, remoteAuthor.HardcoverAuthorId, existingAuthor.Name, existingAuthor.HardcoverAuthorId);
+                _logger.Info("Hardcover author {0} ({1}) does not look like the library author {2} ({3}); keeping the library author's details",
+                    remoteAuthor.Name, remoteAuthor.HardcoverAuthorId, existingAuthor.Name, existingAuthor.HardcoverAuthorId ?? "no Hardcover id");
             }
             else
             {
-                existingAuthor = ApplyAuthorMetadata(existingAuthor, remoteAuthor);
-                SeedAuthorSyncMetadata(existingAuthor, remoteAuthor, null);
+                existingAuthor = MergeMissingProviderIds(existingAuthor, remoteAuthor);
+
+                // Talearr #10: Hardcover can list one author twice ("Dietmar Wehr" and "Dietmar Arthur
+                // Wehr"). When the other entry finds the library author through a shared id, the
+                // library author keeps its own name and details; it refreshes from its own entry, and
+                // taking the other's renamed it back and forth.
+                if (IsOtherHardcoverEntry(existingAuthor, remoteAuthor))
+                {
+                    _logger.Info("Hardcover author {0} ({1}) is the library author {2} ({3}) under another Hardcover entry; keeping the library author's details",
+                        remoteAuthor.Name, remoteAuthor.HardcoverAuthorId, existingAuthor.Name, existingAuthor.HardcoverAuthorId);
+                }
+                else
+                {
+                    existingAuthor = ApplyAuthorMetadata(existingAuthor, remoteAuthor);
+                    SeedAuthorSyncMetadata(existingAuthor, remoteAuthor, null);
+                }
             }
 
             if (config != null)
@@ -1433,6 +1478,55 @@ namespace NzbDrone.Core.Books.Services
             }
 
             return existingAuthor;
+        }
+
+        // Talearr #29: before a request under another Hardcover entry is reconciled into a library
+        // author, an author without a Hardcover id takes the proper entry when the other one is
+        // doubtful (a broken "X, X" entry), and the audiobooks requested under the other entry
+        // (and its Audible setting) move to the library author's entry, where its refresh and
+        // this add's catalog read find them.
+        private Author AdoptHardcoverEntry(Author existingAuthor, Author remoteAuthor)
+        {
+            if (existingAuthor == null || remoteAuthor == null)
+            {
+                return existingAuthor;
+            }
+
+            if (existingAuthor.HardcoverAuthorId.IsNullOrWhiteSpace() && IsDoubtfulHardcoverEntry(existingAuthor, remoteAuthor))
+            {
+                var properId = _hardcoverEntries?.FindProperEntry(existingAuthor.Name, remoteAuthor.HardcoverAuthorId, remoteAuthor.Name);
+                if (properId != null)
+                {
+                    _logger.Info("Library author {0} takes Hardcover entry {1}, not {2} ('{3}')", existingAuthor.Name, properId, remoteAuthor.HardcoverAuthorId, remoteAuthor.Name);
+                    existingAuthor = MergeMissingProviderIds(existingAuthor, new Author { HardcoverAuthorId = properId });
+                }
+            }
+
+            if (IsOtherHardcoverEntry(existingAuthor, remoteAuthor))
+            {
+                _hardcoverEntries?.MoveAudibleSettings(remoteAuthor.HardcoverAuthorId, existingAuthor.HardcoverAuthorId);
+            }
+
+            return existingAuthor;
+        }
+
+        // Talearr #29: the remote Hardcover entry is not the library author's own and its name
+        // is a doubled name or does not match the library author's name.
+        internal static bool IsDoubtfulHardcoverEntry(Author existingAuthor, Author remoteAuthor)
+        {
+            var remote = ProviderIdHelper.Normalize(remoteAuthor?.HardcoverAuthorId, "hc");
+            if (remote == null || existingAuthor == null)
+            {
+                return false;
+            }
+
+            var existing = ProviderIdHelper.Normalize(existingAuthor.HardcoverAuthorId, "hc");
+            if (string.Equals(existing, remote, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return TalearrHardcoverAuthorEntry.IsDoubtfulEntry(existingAuthor.Name, remoteAuthor.Name);
         }
 
         internal static bool IsOtherHardcoverEntry(Author existingAuthor, Author remoteAuthor)

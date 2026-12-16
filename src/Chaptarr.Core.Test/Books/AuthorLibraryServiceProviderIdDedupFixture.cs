@@ -13,6 +13,7 @@ using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.BookInfo;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.RootFolders;
+using NzbDrone.Core.Talearr.Metadata.Source;
 
 namespace Chaptarr.Core.Test.Books
 {
@@ -254,6 +255,116 @@ namespace Chaptarr.Core.Test.Books
             public List<Book> GetMonitoredBooksForAuthor(int authorId, string mediaType) => throw new NotImplementedException();
             public BookBucketResource GetBookBuckets(string sortKey, string sortDirection, bool includeUnmonitored = false, string mediaType = null, bool? downloaded = null) => throw new NotImplementedException();
             public PagedBookResource GetBooksPaged(int offset, int pageSize, string sortKey, string sortDirection, bool includeUnmonitored = false, string mediaType = null, bool? downloaded = null) => throw new NotImplementedException();
+        }
+
+        private sealed class StubHardcoverEntryRepair : ITalearrHardcoverEntryRepair
+        {
+            public string ProperId { get; set; }
+            public List<(string From, string To)> Moves { get; } = new List<(string From, string To)>();
+
+            public string FindProperEntry(string libraryName, string currentHardcoverId, string entryName) => ProperId;
+
+            public void MoveAuthor(Author author, string properHardcoverId)
+            {
+                Moves.Add((author.HardcoverAuthorId, properHardcoverId));
+                author.HardcoverAuthorId = properHardcoverId;
+            }
+
+            public void MoveAudibleSettings(string fromHardcoverId, string toHardcoverId) => Moves.Add((fromHardcoverId, toHardcoverId));
+        }
+
+        private static AuthorLibraryService HystadService(StubAuthorService authorService, Author remote, StubHardcoverEntryRepair entries)
+        {
+            var bookService = new StubBookService();
+            bookService.SetBooks(1,
+                new Book { MediaType = BookMediaType.Audiobook },
+                new Book { MediaType = BookMediaType.Ebook });
+
+            return new AuthorLibraryService(
+                authorService: authorService,
+                authorInfo: new StubAuthorInfo(remote),
+                bookService: bookService,
+                refreshSeriesService: null,
+                editionService: null,
+                narratorLinkService: null,
+                metadataProfileService: null,
+                qualityProfileService: new TestQualityProfileService(),
+                authorPathBuilder: null,
+                rootFolderService: null,
+                commandQueueManager: null,
+                eventAggregator: new StubEventAggregator(),
+                pendingImportService: null,
+                mainDatabase: null,
+                importListExclusionService: null,
+                editionMetadataProfileFilter: new EditionMetadataProfileFilter(new TestTermMatcherService()),
+                syncMetadataService: null,
+                logger: LogManager.GetCurrentClassLogger(),
+                hardcoverEntries: entries);
+        }
+
+        // Talearr #29: a pending import for the box set under Hardcover's broken entry
+        // "Nathan Hystad, Nathan Hystad" (hc:1071930) found the library author through a shared
+        // id, gave it that entry and renamed it.
+        [Test]
+        public async Task a_broken_hardcover_entry_does_not_rename_or_claim_the_library_author()
+        {
+            var existing = new Author { Id = 1, Name = "Nathan Hystad", GoodreadsAuthorId = "gr:8611363" };
+            var remote = new Author { Name = "Nathan Hystad, Nathan Hystad", HardcoverAuthorId = "hc:1071930", GoodreadsAuthorId = "gr:8611363" };
+            var authorService = new StubAuthorService((provider, providerId) => provider == "gr" && providerId == "8611363" ? existing : null);
+            var entries = new StubHardcoverEntryRepair { ProperId = "hc:356022" };
+
+            var result = await HystadService(authorService, remote, entries).AddAuthorAsync("hc:1071930", config: null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Name, Is.EqualTo("Nathan Hystad"));
+                Assert.That(result.HardcoverAuthorId, Is.EqualTo("hc:356022"));
+                Assert.That(entries.Moves, Is.EqualTo(new[] { ("hc:1071930", "hc:356022") }));
+            });
+        }
+
+        [Test]
+        public async Task a_broken_hardcover_entry_without_a_proper_one_leaves_the_library_author_as_it_is()
+        {
+            var existing = new Author { Id = 1, Name = "Nathan Hystad", GoodreadsAuthorId = "gr:8611363" };
+            var remote = new Author { Name = "Nathan Hystad, Nathan Hystad", HardcoverAuthorId = "hc:1071930", GoodreadsAuthorId = "gr:8611363" };
+            var authorService = new StubAuthorService((provider, providerId) => provider == "gr" && providerId == "8611363" ? existing : null);
+
+            var result = await HystadService(authorService, remote, new StubHardcoverEntryRepair()).AddAuthorAsync("hc:1071930", config: null);
+
+            Assert.That(result.Name, Is.EqualTo("Nathan Hystad"));
+            Assert.That(result.HardcoverAuthorId, Is.Null);
+        }
+
+        [Test]
+        public async Task audiobooks_requested_under_another_entry_move_to_the_library_authors_entry()
+        {
+            var existing = new Author { Id = 1, Name = "Nathan Hystad", HardcoverAuthorId = "hc:356022", GoodreadsAuthorId = "gr:8611363" };
+            var remote = new Author { Name = "Nathan Hystad, Nathan Hystad", HardcoverAuthorId = "hc:1071930", GoodreadsAuthorId = "gr:8611363" };
+            var authorService = new StubAuthorService((provider, providerId) => provider == "gr" && providerId == "8611363" ? existing : null);
+            var entries = new StubHardcoverEntryRepair { ProperId = "hc:999" };
+
+            var result = await HystadService(authorService, remote, entries).AddAuthorAsync("hc:1071930", config: null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Name, Is.EqualTo("Nathan Hystad"));
+                Assert.That(result.HardcoverAuthorId, Is.EqualTo("hc:356022"));
+                Assert.That(entries.Moves, Is.EqualTo(new[] { ("hc:1071930", "hc:356022") }));
+            });
+        }
+
+        [TestCase("Nathan Hystad", null, "Nathan Hystad, Nathan Hystad", "hc:1071930", true)]
+        [TestCase("Nathan Hystad", "hc:356022", "Nathan Hystad, Nathan Hystad", "hc:1071930", true)]
+        [TestCase("Nathan Hystad", null, "Nathan Hystad", "hc:356022", false)]
+        [TestCase("Dietmar Wehr", "hc:1071895", "Dietmar Arthur Wehr", "hc:259462", false)]
+        [TestCase("Nathan Hystad", "hc:1071930", "Nathan Hystad, Nathan Hystad", "hc:1071930", false)]
+        public void a_doubtful_entry_is_a_different_entry_with_a_doubled_or_other_name(string libraryName, string libraryHc, string remoteName, string remoteHc, bool doubtful)
+        {
+            var existing = new Author { Name = libraryName, HardcoverAuthorId = libraryHc };
+            var remote = new Author { Name = remoteName, HardcoverAuthorId = remoteHc };
+
+            Assert.That(AuthorLibraryService.IsDoubtfulHardcoverEntry(existing, remote), Is.EqualTo(doubtful));
         }
 
         [Test]

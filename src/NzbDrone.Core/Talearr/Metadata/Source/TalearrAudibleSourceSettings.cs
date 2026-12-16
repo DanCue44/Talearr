@@ -61,6 +61,10 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         IReadOnlyCollection<string> GetKeptBooks(string foreignAuthorId);
         void KeepBook(string foreignAuthorId, string asin);
         void ForgetBook(string asin);
+
+        // #29: the author's Audible setting and kept audiobooks follow it from one Hardcover
+        // entry to another.
+        void MoveAuthor(string fromForeignAuthorId, string toForeignAuthorId);
     }
 
     // Talearr: Config rows that stock Chaptarr never reads: "talearr.metadata.audiblefill" =
@@ -213,7 +217,52 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             }
         }
 
-        public void Handle(BookDeletedEvent message)
+        public void MoveAuthor(string fromForeignAuthorId, string toForeignAuthorId)
+        {
+            var from = Normalize(fromForeignAuthorId);
+            var to = Normalize(toForeignAuthorId);
+            if (from.Length == 0 || to.Length == 0 || string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var audible = GetAuthorSource(from) == TalearrAudiobookSource.Audible;
+            var kept = GetKeptBooks(from);
+            if (!audible && kept.Count == 0)
+            {
+                return;
+            }
+
+            if (audible)
+            {
+                SetAuthorSource(to, TalearrAudiobookSource.Audible);
+                SetAuthorSource(from, TalearrAudiobookSource.Hardcover);
+            }
+
+            foreach (var asin in kept)
+            {
+                KeepBook(to, asin);
+            }
+
+            if (kept.Count > 0)
+            {
+                lock (_lock)
+                {
+                    foreach (var row in (_repository.All() ?? Enumerable.Empty<Config>())
+                                 .Where(r => r?.Key != null && r.Key.StartsWith($"{KeptBookKeyPrefix}{from}.", StringComparison.OrdinalIgnoreCase))
+                                 .ToList())
+                    {
+                        _repository.Delete(row);
+                    }
+
+                    _keptBooks = null;
+                }
+            }
+
+            _logger.Info("Talearr: Audible settings for author {0} moved to {1} ({2} kept audiobooks)", from, to, kept.Count);
+        }
+
+                public void Handle(BookDeletedEvent message)
         {
             foreach (var book in (message?.DeletedBooks ?? new List<Book>()).Append(message?.Book).Where(b => b != null))
             {

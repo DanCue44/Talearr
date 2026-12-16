@@ -158,27 +158,54 @@ namespace NzbDrone.Core.Books
             }
         }
 
+        // Talearr #29: a refresh that finishes while this author's series pass is still running
+        // used to be dropped. A book that refresh had just added (a requested box set) then
+        // waited for the next refresh to join its series. Now the pass runs once more, with the
+        // latest snapshot, as soon as the running one ends.
+        private readonly ConcurrentDictionary<int, Author> _rerunSnapshots = new ConcurrentDictionary<int, Author>();
+
+        // Tests run the pass inline.
+        internal Action<Action> RunInBackground { get; set; } = action => Task.Run(action);
+
         private void ScheduleSeriesImport(int authorId, string authorName, string source, Author remoteAuthorSnapshot = null)
         {
             if (!_scheduledOrRunningAuthors.TryAdd(authorId, 0))
             {
-                _logger.Debug("[SERIES-IMPORT] Skipping duplicate series import trigger for author {0} from {1}; import already pending/running", authorName, source);
+                _rerunSnapshots[authorId] = remoteAuthorSnapshot;
+                _logger.Debug("[SERIES-IMPORT] Series import for author {0} from {1} queued to run again after the one already pending/running", authorName, source);
                 return;
             }
 
-            Task.Run(() =>
+            RunInBackground(() =>
             {
-                try
+                var snapshot = remoteAuthorSnapshot;
+                while (true)
                 {
-                    ProcessSeriesForAuthor(authorId, remoteAuthorSnapshot);
-                }
-                catch (Exception ex)
-                {
-                    _logger.Error(ex, "[SERIES-IMPORT] Error in async series processing from {0} for author {1}", source, authorName);
-                }
-                finally
-                {
+                    try
+                    {
+                        ProcessSeriesForAuthor(authorId, snapshot);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.Error(ex, "[SERIES-IMPORT] Error in async series processing from {0} for author {1}", source, authorName);
+                    }
+
+                    if (_rerunSnapshots.TryRemove(authorId, out var next))
+                    {
+                        snapshot = next;
+                        continue;
+                    }
+
                     _scheduledOrRunningAuthors.TryRemove(authorId, out _);
+
+                    // A trigger that arrived between the two lines above is not lost.
+                    if (_rerunSnapshots.TryRemove(authorId, out next) && _scheduledOrRunningAuthors.TryAdd(authorId, 0))
+                    {
+                        snapshot = next;
+                        continue;
+                    }
+
+                    break;
                 }
             });
         }

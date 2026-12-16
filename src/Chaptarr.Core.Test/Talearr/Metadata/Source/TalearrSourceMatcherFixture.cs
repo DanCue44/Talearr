@@ -21,6 +21,8 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
                 return hardcoverAuthorIds.ToDictionary(id => id, id => new HardcoverAuthorSignature { AuthorId = id, Name = "Jack Rosewood" });
             }
 
+            public List<HardcoverAuthorSignature> FindAuthorsByName(string name) => new List<HardcoverAuthorSignature>();
+
             public HardcoverBookAuthors GetBookAuthors(int hardcoverBookId) =>
                 hardcoverBookId == 1704501 ? new HardcoverBookAuthors { BookId = 1704501, AuthorIds = new List<int> { 300254 } } : null;
 

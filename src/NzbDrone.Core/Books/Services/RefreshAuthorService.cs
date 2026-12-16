@@ -77,10 +77,13 @@ namespace NzbDrone.Core.Books
         private readonly ITalearrMergeRedirectStore _mergeRedirects;
         private readonly ITalearrAuthorCatalogStore _catalogStore;
         private readonly ITalearrMergeService _mergeService;
+        private readonly ITalearrHardcoverEntryRepair _hardcoverEntries;
+        private readonly ITalearrAudibleSourceSettings _audibleSettings;
         private readonly Logger _logger;
         private BookRefreshMatchingIndex _bookRefreshMatchingIndex;
         private List<Book> _authorRefreshRehomeBlueprint;
         private Func<Book, bool> _talearrRequestedBooks;
+        private Func<Book, bool> _talearrRequestedOrKeptBooks;
 
         private static readonly SemaphoreSlim AuthorMetadataRefreshGate = new SemaphoreSlim(1, 1);
         // SMS /authors/diff hard-rejects requests above 10,000 items and caps the body at 1MB;
@@ -111,7 +114,9 @@ namespace NzbDrone.Core.Books
                                     IMainDatabase mainDatabase = null,
                                     ITalearrMergeRedirectStore mergeRedirects = null,
                                     ITalearrAuthorCatalogStore catalogStore = null,
-                                    ITalearrMergeService mergeService = null)
+                                    ITalearrMergeService mergeService = null,
+                                    ITalearrHardcoverEntryRepair hardcoverEntries = null,
+                                    ITalearrAudibleSourceSettings audibleSettings = null)
         : base(logger)
         {
             _authorInfo = authorInfo;
@@ -139,6 +144,8 @@ namespace NzbDrone.Core.Books
             _mergeRedirects = mergeRedirects;
             _catalogStore = catalogStore;
             _mergeService = mergeService;
+            _hardcoverEntries = hardcoverEntries;
+            _audibleSettings = audibleSettings;
         }
 
         public IDisposable EnterAuthorBookWriteGate(string context)
@@ -184,7 +191,7 @@ namespace NzbDrone.Core.Books
             }
         }
 
-        private Author GetSkyhookData(Author author, bool forceRefresh = false, string expectedPublishedETag = null, bool bypassEtag = false, string authorIdentifierOverride = null)
+        private Author GetSkyhookData(Author author, bool forceRefresh = false, string expectedPublishedETag = null, bool bypassEtag = false, string authorIdentifierOverride = null, bool allowHardcoverEntryRepair = true)
         {
             var stopwatch = Stopwatch.StartNew();
             try
@@ -217,6 +224,15 @@ namespace NzbDrone.Core.Books
 
                     if (refreshResult.HasChanges && refreshResult.Author != null)
                     {
+                        // Talearr #29: the author's Hardcover entry is a broken copy ("X, X") or
+                        // another author's: move to the proper entry and read that instead.
+                        if (allowHardcoverEntryRepair &&
+                            IsTalearrHardcoverRefresh(author, authorIdentifier) &&
+                            TryMoveToProperHardcoverEntry(author, refreshResult.Author.Name))
+                        {
+                            return GetSkyhookData(author, forceRefresh: true, bypassEtag: true, allowHardcoverEntryRepair: false);
+                        }
+
                         var refreshedAuthorIdentifier = GetPreferredAuthorIdentifier(refreshResult.Author) ?? authorIdentifier;
                         var updatedETag = refreshResult.ETag ?? expectedPublishedETag;
                         _syncMetadataService.CreateOrUpdateSyncMetadata(author.Id, refreshedAuthorIdentifier, updatedETag);
@@ -348,6 +364,58 @@ namespace NzbDrone.Core.Books
             }
 
             return GetPreferredAuthorIdentifier(author);
+        }
+
+        private bool IsTalearrHardcoverRefresh(Author author, string authorIdentifier)
+        {
+            return _hardcoverEntries != null &&
+                   TalearrSourceActive &&
+                   TalearrSourcePayloads.TryParseId(author?.HardcoverAuthorId, out _) &&
+                   string.Equals(author.HardcoverAuthorId.Trim(), authorIdentifier?.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Talearr #29: an author already renamed to a broken Hardcover entry's doubled name
+        // ("Nathan Hystad, Nathan Hystad") moves back to the proper entry before the change
+        // check, which would otherwise find the broken entry unchanged and skip the refresh.
+        // True when the author moved; its next fetch must bypass the ETag.
+        private bool RepairHardcoverEntryBeforeRefresh(Author author)
+        {
+            if (author == null || !IsTalearrHardcoverRefresh(author, author.HardcoverAuthorId) ||
+                !TalearrHardcoverAuthorEntry.IsDoubledName(author.Name))
+            {
+                return false;
+            }
+
+            return TryMoveToProperHardcoverEntry(author, null);
+        }
+
+        private bool TryMoveToProperHardcoverEntry(Author author, string entryName)
+        {
+            if (_hardcoverEntries == null || author == null || author.Id <= 0)
+            {
+                return false;
+            }
+
+            var properId = _hardcoverEntries.FindProperEntry(author.Name, author.HardcoverAuthorId, entryName);
+            if (properId.IsNullOrWhiteSpace() ||
+                string.Equals(properId, author.HardcoverAuthorId?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var properIdTaken = _authorService.GetAllAuthors()
+                .Any(other => other != null && other.Id != author.Id &&
+                              string.Equals(other.HardcoverAuthorId?.Trim(), properId, StringComparison.OrdinalIgnoreCase));
+            if (properIdTaken)
+            {
+                _logger.Warn("Talearr: author '{0}' looks like Hardcover entry {1}, which another library author already uses; leaving it as it is", author.Name, properId);
+                return false;
+            }
+
+            _hardcoverEntries.MoveAuthor(author, properId);
+            _authorService.UpdateAuthor(author);
+            _syncMetadataService.CreateOrUpdateSyncMetadata(author.Id, properId, null);
+            return true;
         }
 
         private bool RefreshEntityInfoIfRemoteDataAvailable(Author author, Author remoteData, bool forceChildRefresh, bool forceUpdateFileTags, DateTime? lastUpdate)
@@ -613,6 +681,8 @@ namespace NzbDrone.Core.Books
 
                 protected override List<Book> GetRemoteChildren(Author local, Author remote)
                 {
+                    _talearrRequestedOrKeptBooks = TalearrRequestedOrKeptBooks(local);
+
                     _authorRefreshRehomeBlueprint = remote?.Books?
                         .Where(book => book != null)
                         .Select(book => RefreshEntityCopy.CloneBook(book, includeEditions: true))
@@ -630,10 +700,51 @@ namespace NzbDrone.Core.Books
                         editionSelector: null,
                         retainEditions: true,
                         logContext: "GetRemoteChildren",
-                        talearrIsRequested: _talearrRequestedBooks);
+                        talearrIsRequested: _talearrRequestedOrKeptBooks);
 
                     AttachOpenLibraryFallbackBooks(local, remoteChildren);
                     return ApplyTalearrTrackedCatalog(local, remoteChildren);
+                }
+
+                // Talearr #29: an audiobook the user added from an Audible search result is kept for
+                // the author by its ASIN (TalearrAudibleSourceSettings). On every refresh, not only
+                // the add, the book that carries that ASIN counts as requested, so a profile's
+                // ignored terms ("Boxed Set") do not drop it from the catalog, unmatch the library
+                // row and take it out of its series.
+                private Func<Book, bool> TalearrRequestedOrKeptBooks(Author local)
+                {
+                    var requested = _talearrRequestedBooks;
+                    if (_audibleSettings == null || local == null || local.HardcoverAuthorId.IsNullOrWhiteSpace() || !TalearrSourceActive)
+                    {
+                        return requested;
+                    }
+
+                    var kept = new HashSet<string>(_audibleSettings.GetKeptBooks(local.HardcoverAuthorId) ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+                    if (kept.Count == 0)
+                    {
+                        return requested;
+                    }
+
+                    return book => requested?.Invoke(book) == true || TalearrBookAsins(book).Any(kept.Contains);
+                }
+
+                internal static IEnumerable<string> TalearrBookAsins(Book book)
+                {
+                    if (book == null)
+                    {
+                        return Enumerable.Empty<string>();
+                    }
+
+                    var editions = book.LazyEditions?.IsLoaded == true
+                        ? book.Editions ?? new List<Edition>()
+                        : new List<Edition>();
+
+                    return TalearrAudibleSourceSettings.KeptAsins(book)
+                        .Concat(editions.Where(e => e != null).Select(e => e.Asin))
+                        .Concat(editions.Where(e => e != null).SelectMany(e => TalearrAudibleSourceSettings.KeptAsins(new Book { ForeignEditionId = e.ForeignEditionId })))
+                        .Where(a => !string.IsNullOrWhiteSpace(a))
+                        .Select(a => a.Trim().ToUpperInvariant())
+                        .Distinct();
                 }
 
                 // Talearr: a Tracked author's refresh keeps updating its kept books but adds none of
@@ -2269,7 +2380,7 @@ namespace NzbDrone.Core.Books
                     .Select(g => g.First())
                     .ToList();
 
-                return _refreshBookService.RefreshBookInfo(booksToRefresh, remoteChildren, remoteData, forceChildRefresh, forceUpdateFileTags, lastUpdate, _talearrRequestedBooks);
+                return _refreshBookService.RefreshBookInfo(booksToRefresh, remoteChildren, remoteData, forceChildRefresh, forceUpdateFileTags, lastUpdate, _talearrRequestedOrKeptBooks ?? _talearrRequestedBooks);
             }
 
         protected override void PublishEntityUpdatedEvent(Author entity)
@@ -2477,9 +2588,15 @@ namespace NzbDrone.Core.Books
                 var authorDiffItemGroups = new List<(int AuthorId, List<MetadataSource.BookInfo.V5.V5AuthorETag> Items)>();
                 var requestedIdsByAuthorId = new Dictionary<int, HashSet<string>>();
                 var talearrSource = TalearrSourceActive;
+                var hardcoverEntryRepaired = new List<Author>();
 
                 foreach (var author in authors)
                 {
+                    if (RepairHardcoverEntryBeforeRefresh(author))
+                    {
+                        hardcoverEntryRepaired.Add(author);
+                    }
+
                     // Talearr: with Talearr's own source selected, an author with a Hardcover id is
                     // checked by that id alone (against Hardcover); the others still ask the server.
                     var providerIds = talearrSource && TalearrSourcePayloads.TryParseId(author.HardcoverAuthorId, out _)
@@ -2659,6 +2776,18 @@ namespace NzbDrone.Core.Books
                     .ToList();
 
                 StampAuthorsChecked(authorsNotReturnedByBulkDiff);
+
+                foreach (var author in hardcoverEntryRepaired)
+                {
+                    AddActionableAuthorChange(actionableChangesByAuthorId,
+                        author,
+                        new MetadataSource.BookInfo.V5.V5ChangedAuthor
+                        {
+                            RequestedId = author.HardcoverAuthorId,
+                            CanonicalId = author.HardcoverAuthorId
+                        },
+                        bypassEtag: true);
+                }
 
                 var actionableChanges = actionableChangesByAuthorId.Values.ToList();
                 if (!actionableChanges.Any())
@@ -3594,7 +3723,9 @@ namespace NzbDrone.Core.Books
                             var bypassEtagForIdentityRepair = false;
                             var diffChecked = false;
 
-                            if (!forceRefresh)
+                            var hardcoverEntryRepaired = RepairHardcoverEntryBeforeRefresh(author);
+
+                            if (!forceRefresh && !hardcoverEntryRepaired)
                             {
                                 diffChecked = TryGetSingleAuthorDiffHint(author, out expectedPublishedETag, out deletedOnServer, out refreshAuthorId, out bypassEtagForIdentityRepair);
                             }
@@ -3617,7 +3748,7 @@ namespace NzbDrone.Core.Books
                                 continue;
                             }
 
-                            var data = GetSkyhookData(author, forceRefresh: forceRefresh, expectedPublishedETag: expectedPublishedETag, bypassEtag: forceRefresh || bypassEtagForIdentityRepair, authorIdentifierOverride: refreshAuthorId);
+                            var data = GetSkyhookData(author, forceRefresh: forceRefresh || hardcoverEntryRepaired, expectedPublishedETag: expectedPublishedETag, bypassEtag: forceRefresh || bypassEtagForIdentityRepair || hardcoverEntryRepaired, authorIdentifierOverride: refreshAuthorId);
 
                             var refreshStopwatch = System.Diagnostics.Stopwatch.StartNew();
                             updated |= RefreshEntityInfoIfRemoteDataAvailable(author, data, true, false, null);

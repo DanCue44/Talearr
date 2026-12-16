@@ -342,6 +342,10 @@ namespace Chaptarr.Core.Test.Books
             public void ForgetBook(string asin)
             {
             }
+
+            public void MoveAuthor(string fromForeignAuthorId, string toForeignAuthorId)
+            {
+            }
         }
 
         // Talearr #29: a request whose Audible-only book row was deleted before it finished keeps
