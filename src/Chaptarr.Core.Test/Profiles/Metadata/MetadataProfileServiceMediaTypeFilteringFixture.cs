@@ -10,6 +10,7 @@ using NzbDrone.Core.Datastore;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Profiles.Metadata;
 using NzbDrone.Core.Profiles.Releases;
+using NzbDrone.Core.Talearr.MetadataProfiles;
 
 namespace Chaptarr.Core.Test.Profiles.Metadata
 {
@@ -545,6 +546,103 @@ namespace Chaptarr.Core.Test.Profiles.Metadata
 
             Assert.That(result, Has.Count.EqualTo(expectedCount));
             Assert.That(result.Select(book => book.Title), Has.No.Member("Another Omnibus"));
+        }
+
+        private static Author CreateRemoteAuthor(params Book[] books)
+        {
+            return new Author { Id = 1, Name = "James Mullaney", Books = books.ToList() };
+        }
+
+        private List<Book> FilterRequested(MetadataProfile profile, Book book, bool requested)
+        {
+            return CreateService(profile, new Author { Id = 1, Name = "James Mullaney" }, new List<Book>(), new List<Edition>(), new List<BookFile>())
+                .FilterBooks(CreateRemoteAuthor(book), profile.Id, b => requested && b.GoodreadsWorkId == book.GoodreadsWorkId);
+        }
+
+        [Test]
+        public void should_remember_why_a_requested_book_lost_every_edition_to_the_language_rule()
+        {
+            TalearrProfileRejections.Reset();
+            var profile = CreateProfile(id: 1, allowedLanguages: "eng,por");
+            profile.Name = "Ebook Default";
+            var book = CreateSeriesBook("Double & Multiple Stars, and How to Observe Them", "gr:491555", BookMediaType.Ebook);
+            book.Editions.Single().Language = "ger";
+
+            var result = FilterRequested(profile, book, requested: true);
+            var reason = TalearrProfileRejections.Find("gr:491555", BookMediaType.Ebook);
+
+            Assert.That(result.SelectMany(b => b.Editions), Is.Empty, "the language preference stays in effect");
+            Assert.That(reason, Does.Contain("ebook metadata profile 'Ebook Default'"));
+            Assert.That(reason, Does.Contain("its only edition"));
+            Assert.That(reason, Does.Contain("listed as German"));
+            Assert.That(reason, Does.Contain("the profile allows English, Portuguese"));
+            Assert.That(TalearrProfileRejections.Find("gr:491555", BookMediaType.Audiobook), Is.Null);
+        }
+
+        [Test]
+        public void should_say_when_the_edition_lists_no_language_and_unknown_is_off()
+        {
+            TalearrProfileRejections.Reset();
+            var profile = CreateProfile(id: 1, allowedLanguages: "eng,por");
+            var book = CreateSeriesBook("Double & Multiple Stars, and How to Observe Them", "gr:491555", BookMediaType.Ebook);
+
+            FilterRequested(profile, book, requested: true);
+
+            Assert.That(TalearrProfileRejections.Find("gr:491555", BookMediaType.Ebook), Does.Contain("no language listed, and the profile does not allow unknown languages"));
+        }
+
+        [Test]
+        public void should_not_remember_books_nobody_asked_for()
+        {
+            TalearrProfileRejections.Reset();
+            var profile = CreateProfile(id: 1, allowedLanguages: "eng");
+            var book = CreateSeriesBook("Doppelsterne", "gr:1", BookMediaType.Ebook);
+            book.Editions.Single().Language = "ger";
+
+            var result = FilterRequested(profile, book, requested: false);
+
+            Assert.That(result, Is.Empty);
+            Assert.That(TalearrProfileRejections.Find("gr:1", BookMediaType.Ebook), Is.Null);
+        }
+
+        [Test]
+        public void should_forget_the_reason_once_the_profile_lets_the_book_in()
+        {
+            TalearrProfileRejections.Reset();
+            var book = CreateSeriesBook("Double & Multiple Stars, and How to Observe Them", "gr:491555", BookMediaType.Ebook);
+            book.Editions.Single().Language = "ger";
+            FilterRequested(CreateProfile(id: 1, allowedLanguages: "eng"), book, requested: true);
+            Assert.That(TalearrProfileRejections.Find("gr:491555", BookMediaType.Ebook), Is.Not.Null);
+
+            var again = CreateSeriesBook("Double & Multiple Stars, and How to Observe Them", "gr:491555", BookMediaType.Ebook);
+            again.Editions.Single().Language = "ger";
+            var result = FilterRequested(CreateProfile(id: 1, allowedLanguages: "eng,ger"), again, requested: true);
+
+            Assert.That(result, Has.Count.EqualTo(1));
+            Assert.That(TalearrProfileRejections.Find("gr:491555", BookMediaType.Ebook), Is.Null);
+        }
+
+        [Test]
+        public void should_let_a_remembered_reason_expire()
+        {
+            TalearrProfileRejections.Reset();
+            var start = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+            var now = start;
+            TalearrProfileRejections.Now = () => now;
+            try
+            {
+                var book = CreateSeriesBook("Doppelsterne", "gr:491555", BookMediaType.Ebook);
+                book.Editions.Single().Language = "ger";
+                FilterRequested(CreateProfile(id: 1, allowedLanguages: "eng"), book, requested: true);
+
+                now = start.AddHours(13);
+
+                Assert.That(TalearrProfileRejections.Find("gr:491555", BookMediaType.Ebook), Is.Null);
+            }
+            finally
+            {
+                TalearrProfileRejections.Now = () => DateTime.UtcNow;
+            }
         }
 
         [TestCase(true, 1)]

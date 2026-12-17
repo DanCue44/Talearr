@@ -16,6 +16,7 @@ using NzbDrone.Core.Profiles.Releases;
 using NzbDrone.Core.RootFolders;
 using NzbDrone.Core.Talearr.ContentFilter;
 using NzbDrone.Core.Talearr.Metadata.Source;
+using NzbDrone.Core.Talearr.MetadataProfiles;
 
 namespace NzbDrone.Core.Profiles.Metadata
 {
@@ -285,7 +286,15 @@ namespace NzbDrone.Core.Profiles.Metadata
                         .SelectMany(x => x.Editions ?? Enumerable.Empty<Edition>())
                         .ToList();
 
-                    book.Editions = FilterEditions(book.Editions, localEditions, localFiles, profile, book.MediaType, isRequested?.Invoke(book) == true);
+                    var talearrRequested = isRequested?.Invoke(book) == true;
+                    var talearrBefore = talearrRequested ? (book.Editions ?? new List<Edition>()).ToList() : null;
+
+                    book.Editions = FilterEditions(book.Editions, localEditions, localFiles, profile, book.MediaType, talearrRequested);
+
+                    if (talearrRequested)
+                    {
+                        RecordTalearrRequestedOutcome(book, talearrBefore, profile);
+                    }
                 }
 
                 FilterByPredicate(hash, GetBookKey, localHash, profile, (x, p) => x.Editions.Any(e => e.PageCount >= p.MinPages) || x.Editions.All(e => e.PageCount == 0), "minimum page count not met");
@@ -293,6 +302,41 @@ namespace NzbDrone.Core.Profiles.Metadata
 
                 return hash.ToList();
             }
+
+        // Talearr (#30): a requested book whose editions the profile turns down every one of is
+        // remembered with the reason, so the request can say so instead of waiting forever.
+        private void RecordTalearrRequestedOutcome(Book book, List<Edition> before, MetadataProfile profile)
+        {
+            if (book.Editions != null && book.Editions.Any())
+            {
+                TalearrProfileRejections.Clear(book);
+                return;
+            }
+
+            if (before == null || !before.Any())
+            {
+                return;
+            }
+
+            EditionMetadataProfileFilter.ParseAllowedLanguages(
+                profile.AllowedLanguages,
+                out var allowedLanguages,
+                out var allowUnknownLanguage,
+                out var languageFilterConfigured,
+                out _);
+
+            var reason = TalearrProfileRejections.Describe(
+                book,
+                profile.Name,
+                before,
+                e => EditionMetadataProfileFilter.IsAllowedLanguage(e, allowedLanguages, allowUnknownLanguage, languageFilterConfigured),
+                allowedLanguages.ToList(),
+                allowUnknownLanguage,
+                e => EditionMetadataProfileFilter.MeetsIdentifierRequirements(e, profile));
+
+            _logger.Info("Requested {0} '{1}' was not added: {2}", book.MediaType, book.Title, reason);
+            TalearrProfileRejections.Record(book, reason);
+        }
 
         private List<Edition> FilterEditions(IEnumerable<Edition> editions, List<Edition> localEditions, List<BookFile> localFiles, MetadataProfile profile, BookMediaType mediaType, bool talearrRequested = false)
         {

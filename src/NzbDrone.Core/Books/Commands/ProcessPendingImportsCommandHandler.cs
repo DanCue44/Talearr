@@ -17,6 +17,7 @@ using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Talearr.Catalog;
 using NzbDrone.Core.Talearr.Metadata.Source;
+using NzbDrone.Core.Talearr.MetadataProfiles;
 using NzbDrone.Core.Talearr.Wishlists;
 
 namespace NzbDrone.Core.Books.Commands
@@ -251,6 +252,22 @@ namespace NzbDrone.Core.Books.Commands
                 {
                     var requestedWorks = GetRequestedWorks(item);
                     ResolveLocalBooks(requestedWorks, addedAuthor);
+
+                    // Talearr (#30): the metadata profile turned the book down on this refresh.
+                    // Retrying will not change that, so stop with the reason; asking again after
+                    // changing the profile starts a fresh request.
+                    var rejected = requestedWorks
+                        .Where(target => target.Book == null)
+                        .Select(target => TalearrProfileRejections.Find(target.ProviderId, target.MediaType))
+                        .ToList();
+                    if (rejected.Any() && rejected.All(reason => reason != null))
+                    {
+                        var terminal = string.Join(" ", rejected.Distinct());
+                        _logger.Warn("Pending book request for author {0} stopped: {1}", item.ProviderId, terminal);
+                        _pendingImportService.UpdateStatus(item, PendingImportStatus.Failed, terminal);
+                        _eventAggregator.PublishEvent(new PendingAuthorImportFailedEvent(item));
+                        return item;
+                    }
 
                     if (requestedWorks.Any(target => target.Book == null))
                     {

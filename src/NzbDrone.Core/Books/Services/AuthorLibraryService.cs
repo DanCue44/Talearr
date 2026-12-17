@@ -20,6 +20,7 @@ using NzbDrone.Core.ImportLists.Exclusions;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.BookInfo;
 using NzbDrone.Core.Talearr.Metadata.Source;
+using NzbDrone.Core.Talearr.MetadataProfiles;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Parser;
@@ -774,6 +775,18 @@ namespace NzbDrone.Core.Books.Services
             if (!missing.Any())
             {
                 return author;
+            }
+
+            // Talearr (#30): the metadata profile turned the book down. Waiting will not change
+            // that, so say why now instead of keeping the request.
+            var rejections = missing
+                .Select(target => TalearrProfileRejections.Find(target.ProviderId, target.MediaType))
+                .ToList();
+            if (rejections.All(reason => reason != null))
+            {
+                var message = string.Join(" ", rejections.Distinct());
+                _logger.Warn("Requested work(s) [{0}] for author {1} were not added: {2}", string.Join(",", missing.Select(target => target.ProviderId)), authorProviderId, message);
+                throw new TalearrProfileRejectedException(message);
             }
 
             _logger.Info(
