@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.88 - 2026-12-16
+
+### Fixed
+- When a book you request has no edition the metadata profile accepts (for example its only edition lists no language and the profile does not allow unknown languages), Add Book now says which profile turned it down and why, instead of saying the book is still being prepared. The request is no longer retried every few minutes; change the profile and add the book again. A request already waiting this way stops with the same reason on its next attempt (#30).
+
 ## 0.18.87 - 2026-12-16
 
 ### Fixed
