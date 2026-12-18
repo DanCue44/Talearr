@@ -50,6 +50,24 @@ namespace Chaptarr.Core.Test.ApiV1
         }
 
         [Test]
+        public void should_fall_back_to_cover_editions_on_a_lean_index_row()
+        {
+            // #31: the paged Library loads only the monitored edition; the others with a cover come
+            // in CoverEditions so the poster matches the book page.
+            var full = CaughtUp();
+            var lean = new Book
+            {
+                Id = full.Id,
+                MediaType = full.MediaType,
+                Editions = new List<Edition> { full.Editions[0] },
+                CoverEditions = full.Editions.GetRange(1, 3)
+            };
+
+            Assert.That(BookResourceMapper.SelectCoverImages(lean, lean.Editions[0])[0].Url, Is.EqualTo("/popular.jpg"));
+            Assert.That(lean.ToResource(BookResourceMappingOptions.Lean()).Images[0].Url, Is.EqualTo("/popular.jpg"));
+        }
+
+        [Test]
         public void should_not_use_book_images_once_an_edition_is_selected()
         {
             var book = new Book

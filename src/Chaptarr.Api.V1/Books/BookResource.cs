@@ -170,7 +170,9 @@ namespace Chaptarr.Api.V1.Books
             }
 
             var nativeFormat = model.MediaType == BookMediaType.Audiobook ? 2 : 3;
+            // Talearr: paged index rows carry the other editions with a cover in CoverEditions (#31).
             var fallback = (model.Editions ?? new List<Edition>())
+                .Concat(model.CoverEditions ?? new List<Edition>())
                 .Where(e => e != null && !ReferenceEquals(e, selectedEdition) && Usable(e.Images).Count > 0)
                 .OrderByDescending(e => e.ReadingFormatId == nativeFormat)
                 .ThenByDescending(e => e.Ratings?.Votes ?? 0)

@@ -2936,11 +2936,11 @@ namespace NzbDrone.Core.Books
                     // Paged index responses are lean: the monitored edition is the display truth.
                     var bookIds = books.Select(b => b.Id).ToList();
                     var bookIdSet = bookIds.ToHashSet();
-                    var allEditions = _editionService.GetEditionsByBook(bookIds)
+                    var bookEditions = _editionService.GetEditionsByBook(bookIds)
                         .Where(e => e != null && bookIdSet.Contains(e.BookId))
-                        .Where(e => e.Monitored)
                         .ToList();
-                    var editionsByBook = allEditions.GroupBy(e => e.BookId).ToDictionary(g => g.Key, g => g.ToList());
+                    var editionsByBook = bookEditions.Where(e => e.Monitored).GroupBy(e => e.BookId).ToDictionary(g => g.Key, g => g.ToList());
+                    var coverEditionsByBook = bookEditions.Where(e => !e.Monitored && HasCover(e)).GroupBy(e => e.BookId).ToDictionary(g => g.Key, g => g.ToList());
 
                     foreach (var book in books)
                     {
@@ -2954,8 +2954,22 @@ namespace NzbDrone.Core.Books
                         {
                             edition.BookFiles = null;
                         }
+
+                        // Talearr: the book page falls back to another edition's cover when the monitored
+                        // one has none; give the list the same candidates (cover only, #31).
+                        book.CoverEditions = book.Editions.Any(HasCover) || !coverEditionsByBook.TryGetValue(book.Id, out var covers)
+                            ? null
+                            : covers;
+
+                        foreach (var edition in book.CoverEditions ?? new List<Edition>())
+                        {
+                            edition.BookFiles = null;
+                        }
                     }
                 }
+
+                private static bool HasCover(Edition edition) =>
+                    edition?.Images != null && edition.Images.Any(i => !string.IsNullOrWhiteSpace(i?.Url));
 
                 public PagedBookResource GetBooksPaged(int offset, int pageSize, string sortKey, string sortDirection, bool includeUnmonitored = false, string mediaType = null, bool? downloaded = null)
                 {

@@ -166,6 +166,7 @@ namespace NzbDrone.Core.Datastore
                 .Ignore(x => x.ForeignEditionId)
                 .Ignore(x => x.NarratorName)
                 .Ignore(x => x.RemoteProviderIds)
+                .Ignore(x => x.CoverEditions)
                 // Legacy field removed from schema; use AudiobookMonitored/EbookMonitored
                 .Ignore(x => x.Monitored)
                 .LazyLoad(x => x.LazyBookFiles,

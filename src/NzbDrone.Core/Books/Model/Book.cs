@@ -143,6 +143,12 @@ namespace NzbDrone.Core.Books
                 _authorId = value?.Id ?? 0;
             }
         }
+        // Talearr: paged index rows load only the monitored edition; when it has no cover, the other
+        // editions that have one ride along here so the list shows the same cover as the book page.
+        // Never saved.
+        [MemberwiseEqualityIgnore]
+        [JsonIgnore]
+        public List<Edition> CoverEditions { get; set; }
         [MemberwiseEqualityIgnore]
         public List<Edition> Editions
         {
