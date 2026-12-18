@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.89 - 2026-12-18
+
+### Fixed
+- A book whose monitored edition has no cover now shows the same cover in the Library as on its book page, taken from another edition of the book, instead of the placeholder. The monitored edition does not change (#31).
+
 ## 0.18.88 - 2026-12-16
 
 ### Fixed
