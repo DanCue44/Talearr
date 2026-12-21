@@ -94,10 +94,12 @@ namespace Chaptarr.Api.V1.Books
                           Logger logger,
                           IProviderAliasService providerAliasService = null,
                           ITalearrEditionLockService editionLocks = null,
-                          ITalearrDisplayTitleService displayTitles = null)
+                          ITalearrDisplayTitleService displayTitles = null,
+                          NzbDrone.Core.Talearr.SharedCopies.ITalearrSharedCopyService sharedCopies = null)
 
         : base(bookService, seriesBookLinkService, authorStatisticsService, coverMapper, upgradableSpecification, signalRBroadcaster, displayTitles)
 	        {
+	            _sharedCopies = sharedCopies;
 	            _authorService = authorService;
 	            _editionService = editionService;
 	            _editionSelector = editionSelector;

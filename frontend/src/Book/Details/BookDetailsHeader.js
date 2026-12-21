@@ -172,6 +172,7 @@ class BookDetailsHeader extends Component {
       queueItem,
       isSmallScreen,
       talearrTagLabels,
+      talearrSharedCopy,
       onMonitorTogglePress
     } = this.props;
 
@@ -364,6 +365,22 @@ class BookDetailsHeader extends Component {
               </Label>
 
               {
+                talearrSharedCopy &&
+                  <Link
+                    className={styles.downloadStatusLink}
+                    to={`/book/${talearrSharedCopy.bookTitleSlug}`}
+                  >
+                    <Label
+                      className={styles.detailsLabel}
+                      kind={kinds.SUCCESS}
+                      size={sizes.LARGE}
+                    >
+                      {translate('TalearrInLibraryUnderAuthor', { authorName: talearrSharedCopy.authorName })}
+                    </Label>
+                  </Link>
+              }
+
+              {
                 // Talearr: book tags (set them in Edit).
                 !!talearrTagLabels.length &&
                   <Label
@@ -437,6 +454,7 @@ class BookDetailsHeader extends Component {
 BookDetailsHeader.propTypes = {
   id: PropTypes.number.isRequired,
   talearrTagLabels: PropTypes.arrayOf(PropTypes.string).isRequired,
+  talearrSharedCopy: PropTypes.object,
   width: PropTypes.number.isRequired,
   titleSlug: PropTypes.string.isRequired,
   title: PropTypes.string.isRequired,

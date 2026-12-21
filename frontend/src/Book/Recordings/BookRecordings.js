@@ -20,6 +20,7 @@ import TableRow from 'Components/Table/TableRow';
 import { align, icons, kinds, sizes } from 'Helpers/Props';
 import { fetchBooks } from 'Store/Actions/bookActions';
 import createAjaxRequest from 'Utilities/createAjaxRequest';
+import translate from 'Utilities/String/translate';
 import RecordingCandidatesModal from './RecordingCandidatesModal';
 import {
   abridgedLabel,
@@ -489,6 +490,8 @@ class BookRecordings extends Component {
 
   renderRow(recording, marketplace) {
     const isCurrent = recording.bookId === this.props.bookId;
+    const { sharedCopy } = this.props;
+    const heldElsewhere = isCurrent && !recording.hasFiles && !!sharedCopy;
     const year = formatYear(recording.releaseDate);
 
     return (
@@ -550,9 +553,16 @@ class BookRecordings extends Component {
         </TableRowCell>
 
         <TableRowCell>
-          <Label kind={filesKind(recording)}>
-            {recording.hasFiles ? 'Downloaded' : formatFiles(recording)}
-          </Label>
+          {
+            // Talearr: this listing has no file because the book's other author holds it.
+            heldElsewhere ?
+              <Label kind={kinds.SUCCESS}>
+                {translate('TalearrInLibraryUnderAuthor', { authorName: sharedCopy.authorName })}
+              </Label> :
+              <Label kind={filesKind(recording)}>
+                {recording.hasFiles ? 'Downloaded' : formatFiles(recording)}
+              </Label>
+          }
           {
             recording.hasFiles &&
               <span className={styles.source} title={recording.path || ''}>
@@ -687,6 +697,7 @@ class BookRecordings extends Component {
 BookRecordings.propTypes = {
   bookId: PropTypes.number.isRequired,
   authorId: PropTypes.number.isRequired,
+  sharedCopy: PropTypes.object,
   dispatchFetchBooks: PropTypes.func.isRequired,
   dispatchPush: PropTypes.func.isRequired
 };

@@ -95,6 +95,11 @@ namespace Chaptarr.Api.V1.Books
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string TalearrGroup { get; set; }
 
+        // Talearr: where the file is when this listing has none and the book's other author
+        // holds it. Read only, never stored; left out when it does not apply.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public TalearrSharedCopyResource TalearrSharedCopy { get; set; }
+
         // For multi-edition display
         public List<string> Formats { get; set; }
         public string FileSizeOnDisk { get; set; }

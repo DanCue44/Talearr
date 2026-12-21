@@ -84,6 +84,7 @@ class BookRow extends Component {
       grabbed,
       indexerFlags,
       queueItem,
+      talearrSharedCopy,
       isEditorActive,
       isSelected,
       onSelectedChange,
@@ -282,6 +283,7 @@ class BookRow extends Component {
                     monitored={isMonitored}
                     bookFile={bookFile}
                     queueItem={queueItem}
+                    sharedCopy={talearrSharedCopy}
                   />
                 </TableRowCell>
               );
@@ -337,6 +339,7 @@ BookRow.propTypes = {
   editions: PropTypes.arrayOf(PropTypes.object),
   isEditorActive: PropTypes.bool,
   queueItem: PropTypes.object,
+  talearrSharedCopy: PropTypes.object,
   isSelected: PropTypes.bool,
   onSelectedChange: PropTypes.func,
   columns: PropTypes.arrayOf(PropTypes.object).isRequired,

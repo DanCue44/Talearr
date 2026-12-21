@@ -2012,6 +2012,8 @@
   "Tags": "Tags",
   "TagsHelpText": "Applies to authors with at least one matching tag. Leave blank to apply to all authors",
   "TagsSettingsSummary": "Manage author, profile, restriction, and notification tags",
+  "TalearrInLibrary": "In library",
+  "TalearrInLibraryUnderAuthor": "In library under {authorName}",
   "TalearrOtherListings": "Other listings ({0})",
   "TalearrOtherListingsAdaptation": "Adaptations",
   "TalearrOtherListingsDuplicate": "Other listings of the same book",

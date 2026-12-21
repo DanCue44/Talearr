@@ -15,7 +15,8 @@ function BookStatus(props) {
     isAvailable,
     monitored,
     bookFile,
-    queueItem
+    queueItem,
+    sharedCopy
   } = props;
 
   const hasBookFile = !!bookFile;
@@ -71,6 +72,18 @@ function BookStatus(props) {
     );
   }
 
+  if (sharedCopy) {
+    const text = translate('TalearrInLibraryUnderAuthor', { authorName: sharedCopy.authorName });
+
+    return (
+      <div className={styles.center}>
+        <Label title={text} kind={kinds.SUCCESS}>
+          {translate('TalearrInLibrary')}
+        </Label>
+      </div>
+    );
+  }
+
   if (!monitored) {
     return (
       <div className={styles.center}>
@@ -114,7 +127,8 @@ BookStatus.propTypes = {
   isAvailable: PropTypes.bool,
   monitored: PropTypes.bool,
   bookFile: PropTypes.object,
-  queueItem: PropTypes.object
+  queueItem: PropTypes.object,
+  sharedCopy: PropTypes.object
 };
 
 export default BookStatus;

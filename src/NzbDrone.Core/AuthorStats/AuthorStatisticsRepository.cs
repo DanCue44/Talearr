@@ -129,13 +129,16 @@ namespace NzbDrone.Core.AuthorStats
             var trueIndicator = databaseType == DatabaseType.PostgreSQL ? "true" : "1";
             var monitoredPredicate = BuildMonitoredPredicate(trueIndicator);
             var effectiveReleaseDate = BuildEffectiveReleaseDate(trueIndicator);
+
+            // Talearr: a book whose file sits under its other author counts as in the library.
+            var ownedElsewhere = NzbDrone.Core.Talearr.SharedCopies.TalearrSharedCopySql.HeldByOtherAuthor(@"""Books""");
             var authorColumn = includeAuthorId ? @"""Authors"".""Id"" AS ""AuthorId""," : string.Empty;
 
             return $@"{authorColumn}
                      ""Books"".""Id"" AS ""BookId"",
                      COALESCE(""FileStatistics"".""SizeOnDisk"", 0) AS ""SizeOnDisk"",
                      CASE WHEN {monitoredPredicate} THEN 1 ELSE 0 END AS ""TotalBookCount"",
-                     CASE WHEN ({monitoredPredicate}) AND COALESCE(""FileStatistics"".""BookFileCount"", 0) > 0 THEN 1 ELSE 0 END AS ""AvailableBookCount"",
+                     CASE WHEN ({monitoredPredicate}) AND (COALESCE(""FileStatistics"".""BookFileCount"", 0) > 0 OR {ownedElsewhere}) THEN 1 ELSE 0 END AS ""AvailableBookCount"",
                      CASE WHEN ({monitoredPredicate}) AND
                                ({effectiveReleaseDate} IS NULL OR {effectiveReleaseDate} <= @currentDate OR COALESCE(""FileStatistics"".""BookFileCount"", 0) > 0)
                           THEN 1 ELSE 0 END AS ""BookCount"",

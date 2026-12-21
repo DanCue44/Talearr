@@ -7,6 +7,7 @@ using NzbDrone.Core.AuthorStats;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.DecisionEngine.Specifications;
 using NzbDrone.Core.MediaCover;
+using NzbDrone.Core.Talearr.SharedCopies;
 using NzbDrone.Core.Talearr.Titles;
 using NzbDrone.SignalR;
 
@@ -20,6 +21,10 @@ namespace Chaptarr.Api.V1.Books
         protected readonly IUpgradableSpecification _qualityUpgradableSpecification;
         protected readonly IMapCoversToLocal _coverMapper;
         protected readonly ITalearrDisplayTitleService _displayTitles;
+
+        // Talearr: set by the controllers that list books, so a book whose file sits under its
+        // other author says where it is. Null leaves the field out.
+        protected ITalearrSharedCopyService _sharedCopies;
 
         protected BookControllerWithSignalR(IBookService bookService,
                                         ISeriesBookLinkService seriesBookLinkService,
@@ -68,6 +73,7 @@ namespace Chaptarr.Api.V1.Books
             });
 
             ApplyDisplayTitle(book, resource);
+            ApplySharedCopies(new List<BookResource> { resource });
             MapCoversToLocal(resource);
 
             return resource;
@@ -131,9 +137,43 @@ namespace Chaptarr.Api.V1.Books
                 ApplyDisplayTitle(books[i], result[i]);
             }
 
+            ApplySharedCopies(result);
             MapCoversToLocal(result.ToArray());
 
             return result;
+        }
+
+        // Talearr: a book with no file whose other author holds the file (TalearrSharedCopies).
+        protected void ApplySharedCopies(List<BookResource> resources)
+        {
+            if (_sharedCopies == null || resources == null)
+            {
+                return;
+            }
+
+            var withoutFiles = resources
+                .Where(r => r != null && r.Id > 0 && !r.HasFiles && (r.Statistics?.BookFileCount ?? 0) == 0)
+                .ToList();
+            if (withoutFiles.Count == 0)
+            {
+                return;
+            }
+
+            var owners = _sharedCopies.FindOwners(withoutFiles.Select(r => r.Id));
+            foreach (var resource in withoutFiles)
+            {
+                if (owners.TryGetValue(resource.Id, out var owner))
+                {
+                    resource.TalearrSharedCopy = new TalearrSharedCopyResource
+                    {
+                        BookId = owner.OwnerBookId,
+                        BookTitleSlug = owner.OwnerTitleSlug,
+                        AuthorId = owner.OwnerAuthorId,
+                        AuthorName = owner.OwnerAuthorName,
+                        AuthorTitleSlug = owner.OwnerAuthorTitleSlug
+                    };
+                }
+            }
         }
 
         // Talearr: a page of books (wanted, cutoff, calendar) only needs the statistics of its

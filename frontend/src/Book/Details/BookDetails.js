@@ -140,6 +140,7 @@ class BookDetails extends Component {
       otherFormatBookId,
       workCoverImages,
       onFormatChange,
+      talearrSharedCopy,
       statistics = {}
     } = this.props;
 
@@ -328,6 +329,7 @@ class BookDetails extends Component {
                 <BookRecordings
                   bookId={id}
                   authorId={author.id}
+                  sharedCopy={talearrSharedCopy}
                 />
             }
 
@@ -485,6 +487,7 @@ class BookDetails extends Component {
 }
 
 BookDetails.propTypes = {
+  talearrSharedCopy: PropTypes.object,
   id: PropTypes.number.isRequired,
   otherFormatBookId: PropTypes.number,
   workCoverImages: PropTypes.arrayOf(PropTypes.object),

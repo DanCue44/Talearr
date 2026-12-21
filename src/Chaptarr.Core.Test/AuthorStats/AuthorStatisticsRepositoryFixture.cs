@@ -232,7 +232,8 @@ CREATE TABLE ""Books"" (
     ""MediaType"" INTEGER NOT NULL,
     ""AudiobookMonitored"" INTEGER NOT NULL,
     ""EbookMonitored"" INTEGER NOT NULL,
-    ""ReleaseDate"" TEXT NULL
+    ""ReleaseDate"" TEXT NULL,
+    ""HardcoverBookId"" TEXT NULL
 );
 CREATE TABLE ""Editions"" (
     ""Id"" INTEGER PRIMARY KEY,

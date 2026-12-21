@@ -11,6 +11,7 @@ using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Talearr.AudiobookOnly;
 using NzbDrone.Core.Talearr.ReleaseDates;
+using NzbDrone.Core.Talearr.SharedCopies;
 
 namespace NzbDrone.Core.Books
 {
@@ -451,6 +452,9 @@ namespace NzbDrone.Core.Books
 
                 // Talearr: an audiobook book is out on its audiobook edition's date.
                 .Where(TalearrReleaseDates.ReleasedSql("\"Books\""), TalearrReleaseDates.ReleasedSqlParameters(currentTime));
+
+            // Talearr: a book whose file sits under its other author is in the library, not missing.
+            builder.Where("NOT " + TalearrSharedCopySql.OwnedElsewhere("\"Books\""));
 
             // Talearr: Audiobook Only leaves ebook rows and audiobook rows with no known
             // audiobook edition out of Wanted Missing and every missing search.
@@ -1103,6 +1107,12 @@ namespace NzbDrone.Core.Books
                     var existsClause = $@"EXISTS (SELECT 1 FROM ""Editions"" e INNER JOIN ""BookFiles"" bf ON bf.""EditionId"" = e.""Id"" WHERE e.""BookId"" = ""{tableName}"".""Id"")";
                     builder.Where(hasFiles ? existsClause : $"NOT {existsClause}");
                 }
+            }
+
+            if (missingOrWanted)
+            {
+                // Talearr: a book whose file sits under its other author is in the library, not missing.
+                builder.Where("NOT " + TalearrSharedCopySql.OwnedElsewhere($@"""{tableName}"""));
             }
 
             if (wanted == true)
