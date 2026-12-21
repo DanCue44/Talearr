@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.90 - 2026-12-21
+
+### Fixed
+- A multi-file audiobook no longer gets a folder for every file when the naming format has the part number in the folder name. The part number is now only used in the file name, so all files of a book stay in one folder (#32).
+
 ## 0.18.89 - 2026-12-18
 
 ### Fixed
