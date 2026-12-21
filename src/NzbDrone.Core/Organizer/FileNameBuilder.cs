@@ -141,9 +141,16 @@ namespace NzbDrone.Core.Organizer
             var splitPatterns = pattern.Split(new char[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
             var components = new List<string>();
 
-            foreach (var s in splitPatterns)
+            for (var i = 0; i < splitPatterns.Length; i++)
             {
-                var splitPattern = s;
+                var splitPattern = splitPatterns[i];
+
+                // Talearr: the part number belongs to the file. In a folder name it would put
+                // every file of a multi-file audiobook in a folder of its own.
+                if (i < splitPatterns.Length - 1)
+                {
+                    splitPattern = PartRegex.Replace(splitPattern, string.Empty);
+                }
 
                 var component = ReplacePartTokens(splitPattern, tokenHandlers, namingConfig).Trim();
                 component = ReplaceTokens(component, tokenHandlers, namingConfig).Trim();

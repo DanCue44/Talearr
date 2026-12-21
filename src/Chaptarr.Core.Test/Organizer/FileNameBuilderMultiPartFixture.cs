@@ -87,6 +87,48 @@ namespace Chaptarr.Core.Test.Organizer
         }
 
         [Test]
+        public void should_keep_every_part_in_one_folder_when_folder_pattern_has_part_number()
+        {
+            var cacheManager = new CacheManager();
+            var builder = new FileNameBuilder(
+                new StubNamingConfigService(),
+                new StubQualityDefinitionService(),
+                cacheManager,
+                new StubCustomFormatCalculationService(),
+                LogManager.GetCurrentClassLogger());
+
+            var author = new Author { Name = "Daniel Arenson" };
+            var book = new Book { Author = author };
+            var edition = new Edition { Title = "The Heirs of Earth", Book = book };
+
+            var namingConfig = NamingConfig.Default;
+            namingConfig.RenameBooks = true;
+            namingConfig.StandardBookFormat = "Series/{Book Title}{ (PartNumber:00)}/{Book Title}{ (PartNumber:00)}";
+
+            var bookFile1 = new BookFile
+            {
+                Path = "/downloads/01.mp3",
+                Quality = new QualityModel(Quality.MP3),
+                Part = 1,
+                PartCount = 48
+            };
+
+            var bookFile2 = new BookFile
+            {
+                Path = "/downloads/02.mp3",
+                Quality = new QualityModel(Quality.MP3),
+                Part = 2,
+                PartCount = 48
+            };
+
+            var result1 = builder.BuildBookFileName(author, edition, bookFile1, namingConfig, customFormats: new List<CustomFormat>());
+            var result2 = builder.BuildBookFileName(author, edition, bookFile2, namingConfig, customFormats: new List<CustomFormat>());
+
+            Assert.That(result1, Is.EqualTo(Path.Combine("Series", edition.Title, $"{edition.Title} (01)")));
+            Assert.That(result2, Is.EqualTo(Path.Combine("Series", edition.Title, $"{edition.Title} (02)")));
+        }
+
+        [Test]
         public void should_not_override_filename_when_pattern_includes_part_number()
         {
             var cacheManager = new CacheManager();
