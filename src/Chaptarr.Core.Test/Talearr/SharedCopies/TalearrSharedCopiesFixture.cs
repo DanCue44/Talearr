@@ -63,7 +63,7 @@ namespace Chaptarr.Core.Test.Talearr.SharedCopies
 
         private BookRepository Books() => new BookRepository(_db.MainDatabase, new TalearrRecordingEventAggregator());
 
-        private TalearrSharedCopyService Service() => new TalearrSharedCopyService(_db.MainDatabase);
+        private TalearrSharedCopyService Service() => new TalearrSharedCopyService(Books());
 
         [Test]
         public void finds_the_listing_that_holds_the_file()

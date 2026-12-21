@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
-using Dapper;
-using NzbDrone.Core.Datastore;
+using NzbDrone.Core.Books;
 
 namespace NzbDrone.Core.Talearr.SharedCopies
 {
@@ -52,14 +51,11 @@ namespace NzbDrone.Core.Talearr.SharedCopies
 
     public class TalearrSharedCopyService : ITalearrSharedCopyService
     {
-        // Above this many books the whole library is read once instead of passing the ids.
-        private const int IdFilterLimit = 200;
+        private readonly IBookRepository _bookRepository;
 
-        private readonly IMainDatabase _database;
-
-        public TalearrSharedCopyService(IMainDatabase database)
+        public TalearrSharedCopyService(IBookRepository bookRepository)
         {
-            _database = database;
+            _bookRepository = bookRepository;
         }
 
         public IReadOnlyDictionary<int, TalearrSharedCopy> FindOwners(IEnumerable<int> bookIds)
@@ -70,52 +66,7 @@ namespace NzbDrone.Core.Talearr.SharedCopies
                 return new Dictionary<int, TalearrSharedCopy>();
             }
 
-            var filterByIds = ids.Length <= IdFilterLimit;
-
-            // Arrays, not List<int>: the mapper serializes List<int> parameters as JSON.
-            var inClause = _database.DatabaseType == DatabaseType.PostgreSQL ? @"= ANY(@Ids)" : @"IN @Ids";
-            var idFilter = filterByIds ? $@"AND b.""Id"" {inClause}" : string.Empty;
-
-            var sql = $@"SELECT b.""Id"" AS ""BookId"",
-                                o.""Id"" AS ""OwnerBookId"",
-                                o.""TitleSlug"" AS ""OwnerTitleSlug"",
-                                a.""Id"" AS ""OwnerAuthorId"",
-                                a.""Name"" AS ""OwnerAuthorName"",
-                                a.""TitleSlug"" AS ""OwnerAuthorTitleSlug""
-                         FROM ""Books"" b
-                         INNER JOIN ""Books"" o ON o.""HardcoverBookId"" = b.""HardcoverBookId""
-                                               AND o.""MediaType"" = b.""MediaType""
-                                               AND o.""AuthorId"" <> b.""AuthorId""
-                         INNER JOIN ""Authors"" a ON a.""Id"" = o.""AuthorId""
-                         WHERE b.""HardcoverBookId"" IS NOT NULL AND b.""HardcoverBookId"" <> ''
-                           {idFilter}
-                           AND EXISTS (SELECT 1 FROM ""Editions"" oe
-                                       INNER JOIN ""BookFiles"" obf ON obf.""EditionId"" = oe.""Id""
-                                       WHERE oe.""BookId"" = o.""Id"")
-                           AND NOT EXISTS (SELECT 1 FROM ""Editions"" be
-                                           INNER JOIN ""BookFiles"" bbf ON bbf.""EditionId"" = be.""Id""
-                                           WHERE be.""BookId"" = b.""Id"")
-                         ORDER BY b.""Id"", o.""Id""";
-
-            using var conn = _database.OpenConnection();
-            var rows = filterByIds
-                ? conn.Query<TalearrSharedCopy>(sql, new { Ids = ids })
-                : conn.Query<TalearrSharedCopy>(sql);
-
-            var wanted = filterByIds ? null : new HashSet<int>(ids);
-            var result = new Dictionary<int, TalearrSharedCopy>();
-            foreach (var row in rows)
-            {
-                if (wanted != null && !wanted.Contains(row.BookId))
-                {
-                    continue;
-                }
-
-                // The first listing with the file wins when more than one author holds it.
-                result.TryAdd(row.BookId, row);
-            }
-
-            return result;
+            return _bookRepository.GetSharedCopyOwners(ids);
         }
     }
 }

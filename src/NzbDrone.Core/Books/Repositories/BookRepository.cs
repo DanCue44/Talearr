@@ -63,6 +63,9 @@ namespace NzbDrone.Core.Books
 	        // Talearr: the given rows Audiobook Only hides (TalearrAudiobookOnly.VisibleSql), whatever the setting.
 	        List<int> GetAudiobookOnlyHiddenIds(IEnumerable<int> bookIds) => new List<int>();
 
+	        // Talearr: the listing under another author that holds the file, for each given book with none of its own.
+	        IReadOnlyDictionary<int, TalearrSharedCopy> GetSharedCopyOwners(int[] ids) => new Dictionary<int, TalearrSharedCopy>();
+
 	        // Talearr: every matching row in the book index sort order, for grouping a work's formats
 	        List<Book> GetSortedBooks(string sortKey, string sortDirection, bool includeUnmonitored, string mediaType, bool? downloaded, bool? monitored, bool? missing = null, bool? wanted = null) => throw new NotImplementedException();
 	    }
@@ -101,6 +104,59 @@ namespace NzbDrone.Core.Books
             }
 
             return hidden;
+        }
+
+        // Above this many books the whole library is read once instead of passing the ids.
+        private const int SharedCopyIdFilterLimit = 200;
+
+        public IReadOnlyDictionary<int, TalearrSharedCopy> GetSharedCopyOwners(int[] ids)
+        {
+            var filterByIds = ids.Length <= SharedCopyIdFilterLimit;
+
+            // Arrays, not List<int>: the mapper serializes List<int> parameters as JSON.
+            var inClause = _database.DatabaseType == DatabaseType.PostgreSQL ? @"= ANY(@Ids)" : @"IN @Ids";
+            var idFilter = filterByIds ? $@"AND b.""Id"" {inClause}" : string.Empty;
+
+            var sql = $@"SELECT b.""Id"" AS ""BookId"",
+                                o.""Id"" AS ""OwnerBookId"",
+                                o.""TitleSlug"" AS ""OwnerTitleSlug"",
+                                a.""Id"" AS ""OwnerAuthorId"",
+                                a.""Name"" AS ""OwnerAuthorName"",
+                                a.""TitleSlug"" AS ""OwnerAuthorTitleSlug""
+                         FROM ""Books"" b
+                         INNER JOIN ""Books"" o ON o.""HardcoverBookId"" = b.""HardcoverBookId""
+                                               AND o.""MediaType"" = b.""MediaType""
+                                               AND o.""AuthorId"" <> b.""AuthorId""
+                         INNER JOIN ""Authors"" a ON a.""Id"" = o.""AuthorId""
+                         WHERE b.""HardcoverBookId"" IS NOT NULL AND b.""HardcoverBookId"" <> ''
+                           {idFilter}
+                           AND EXISTS (SELECT 1 FROM ""Editions"" oe
+                                       INNER JOIN ""BookFiles"" obf ON obf.""EditionId"" = oe.""Id""
+                                       WHERE oe.""BookId"" = o.""Id"")
+                           AND NOT EXISTS (SELECT 1 FROM ""Editions"" be
+                                           INNER JOIN ""BookFiles"" bbf ON bbf.""EditionId"" = be.""Id""
+                                           WHERE be.""BookId"" = b.""Id"")
+                         ORDER BY b.""Id"", o.""Id""";
+
+            using var conn = _database.OpenConnection();
+            var rows = filterByIds
+                ? conn.Query<TalearrSharedCopy>(sql, new { Ids = ids })
+                : conn.Query<TalearrSharedCopy>(sql);
+
+            var wanted = filterByIds ? null : new HashSet<int>(ids);
+            var result = new Dictionary<int, TalearrSharedCopy>();
+            foreach (var row in rows)
+            {
+                if (wanted != null && !wanted.Contains(row.BookId))
+                {
+                    continue;
+                }
+
+                // The first listing with the file wins when more than one author holds it.
+                result.TryAdd(row.BookId, row);
+            }
+
+            return result;
         }
 
         private void ApplyAudiobookOnlyVisibility(SqlBuilder builder, string bookReference = @"""Books""")
