@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.93 - 2026-12-22
+
+### Added
+- A File Type entry in the Books custom filter (Filter > Custom Filters), to list books by the type of their files, for example audiobooks that are still MP3 (#36).
+
 ## 0.18.92 - 2026-12-22
 
 ### Added
