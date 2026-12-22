@@ -1,0 +1,48 @@
+.toolbarButton {
+  composes: link from '~Components/Link/Link.css';
+
+  display: block;
+  padding-top: 4px;
+  width: $toolbarButtonWidth;
+  text-align: center;
+
+  /* Talearr: a button rendered as a link (to=...) would inherit the toolbar's 60px line height
+     and push its label out of view. */
+  line-height: $lineHeight;
+  /* Talearr: and would take the theme's link color instead of the toolbar's. */
+  color: inherit;
+
+  /* Talearr new look: a rounded hover area; the 60px width stays, the overflow menu counts on it */
+  border-radius: 8px;
+
+  &:hover {
+    background-color: var(--sidebarActiveBackgroundColor);
+    color: var(--textColor);
+  }
+
+  &.isDisabled {
+    background-color: transparent;
+    color: var(--disabledColor);
+  }
+}
+
+.isDisabled {
+  color: var(--disabledColor);
+}
+
+.labelContainer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  height: 24px;
+}
+
+.label {
+  padding: 0 3px;
+  max-width: 100%;
+  max-height: 100%;
+  color: var(--toolbarLabelColor);
+  font-size: $extraSmallFontSize;
+  line-height: calc($extraSmallFontSize + 1px);
+}

@@ -1,3 +1,4 @@
+/* eslint filenames/match-exported: 0 */
 import classNames from 'classnames';
 import PropTypes from 'prop-types';
 import React, { Component } from 'react';
@@ -144,6 +145,7 @@ class BookIndexPoster extends Component {
       showRelativeDates,
       shortDateFormat,
       timeFormat,
+      isDownloading,
       isRefreshingBook,
       isSearchingBook,
       onRefreshBookPress,
@@ -274,6 +276,7 @@ class BookIndexPoster extends Component {
             formats={formats || [{
               mediaType,
               hasFile: bookFileCount > 0,
+              isDownloading,
               monitored: mediaType === 'ebook' ? ebookMonitored : audiobookMonitored
             }]}
           />
@@ -384,6 +387,7 @@ BookIndexPoster.propTypes = {
   showRelativeDates: PropTypes.bool.isRequired,
   shortDateFormat: PropTypes.string.isRequired,
   timeFormat: PropTypes.string.isRequired,
+  isDownloading: PropTypes.bool,
   isRefreshingBook: PropTypes.bool.isRequired,
   isSearchingBook: PropTypes.bool.isRequired,
   onRefreshBookPress: PropTypes.func.isRequired,

@@ -12,9 +12,14 @@ const EBOOK_PATH = [0, 24, 48, 72, 96]
   .map((x) => `M${x} 2h20M${x} 5h20M${x} 8h12`)
   .join('');
 
-export function getState({ hasFile, monitored }) {
+export function getState({ hasFile, monitored, isDownloading }) {
+  // A file wins: a book that is in the library and being upgraded still reads as in the library.
   if (hasFile) {
     return 'have';
+  }
+
+  if (isDownloading) {
+    return 'downloading';
   }
 
   return monitored ? 'wanted' : 'none';
@@ -22,6 +27,7 @@ export function getState({ hasFile, monitored }) {
 
 const STATE_TEXT = {
   have: 'in the library',
+  downloading: 'downloading',
   wanted: 'wanted',
   none: 'not wanted'
 };
@@ -51,10 +57,36 @@ export function FormatLine({ mediaType, state }) {
       preserveAspectRatio="none"
     >
       <title>{label}</title>
-      <path
-        d={path}
-        strokeWidth={strokeWidth}
-      />
+      {state === 'downloading' ? (
+        <>
+          <svg
+            width="60%"
+            height="100%"
+            viewBox="0 0 72 10"
+            preserveAspectRatio="none"
+          >
+            <path
+              d={path}
+              strokeWidth={strokeWidth}
+            />
+          </svg>
+          <svg
+            x="60%"
+            width="40%"
+            height="100%"
+            viewBox="72 0 48 10"
+            preserveAspectRatio="none"
+            opacity="0.32"
+          >
+            <path
+              d={path}
+              strokeWidth={strokeWidth}
+            />
+          </svg>
+        </>
+      ) : (
+        <path d={path} strokeWidth={strokeWidth} />
+      )}
     </svg>
   );
 }
@@ -96,6 +128,7 @@ TalearrFormatLines.propTypes = {
   formats: PropTypes.arrayOf(PropTypes.shape({
     mediaType: PropTypes.string.isRequired,
     hasFile: PropTypes.bool,
+    isDownloading: PropTypes.bool,
     monitored: PropTypes.bool
   }))
 };

@@ -1,3 +1,4 @@
+/* eslint filenames/match-exported: 0 */
 // Talearr: an ebook and an audiobook of the same work are separate book rows. With All formats
 // selected, the Books page shows them as one item: same author and foreignBookId.
 
@@ -47,6 +48,7 @@ export default function groupBookFormats(books) {
       groupBookIds: group.map((b) => b.id),
       // eBook badge first, then audiobook, on every card
       formats: group.map((b) => ({
+        bookId: b.id,
         mediaType: b.mediaType === 'ebook' ? 'ebook' : 'audiobook',
         hasFile: hasFile(b),
         // for the format lines under a cover: wanted or not
@@ -68,6 +70,7 @@ export function getServerGroup(book) {
   return {
     groupBookIds: workFormats.length > 1 ? workFormats.map((f) => f.bookId) : undefined,
     formats: workFormats.map((format) => ({
+      bookId: format.bookId,
       mediaType: format.mediaType,
       hasFile: format.hasFile,
       monitored: format.monitored
