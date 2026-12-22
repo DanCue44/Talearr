@@ -86,6 +86,7 @@ namespace Chaptarr.Api.V1.Books
 
             return new BookStatisticsResource
             {
+                FileTypes = list.SelectMany(s => s.FileTypes ?? new List<string>()).Distinct().OrderBy(type => type, StringComparer.Ordinal).ToList(),
                 BookCount = list.Sum(s => s.BookCount),
                 BookFileCount = list.Sum(s => s.BookFileCount),
                 AvailableBookCount = list.Sum(s => s.AvailableBookCount),

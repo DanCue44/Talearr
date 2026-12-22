@@ -1,9 +1,11 @@
+using System.Collections.Generic;
 using NzbDrone.Core.Datastore;
 
 namespace NzbDrone.Core.AuthorStats
 {
     public class BookStatistics : ResultSet
     {
+        public List<string> FileTypes { get; set; } = new List<string>();
         public int AuthorId { get; set; }
         public int BookId { get; set; }
         public int BookFileCount { get; set; }

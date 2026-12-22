@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using Dapper;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Datastore;
@@ -111,8 +112,35 @@ namespace NzbDrone.Core.AuthorStats
 
             using (var connection = _database.OpenConnection())
             {
-                return connection.Query<BookStatistics>(sql.RawSql, sql.Parameters).ToList();
+                var statistics = connection.Query<BookStatistics>(sql.RawSql, sql.Parameters).ToList();
+                var ids = statistics.Select(stat => stat.BookId).ToArray();
+                if (ids.Length == 0)
+                {
+                    return statistics;
+                }
+
+                var paths = new List<FilePathRow>();
+                foreach (var batch in ids.Chunk(SqliteVariableLimit.MaxParameters))
+                {
+                    paths.AddRange(connection.Query<FilePathRow>(@"SELECT ""Editions"".""BookId"", ""BookFiles"".""Path""
+                        FROM ""BookFiles"" JOIN ""Editions"" ON ""Editions"".""Id"" = ""BookFiles"".""EditionId""
+                        WHERE ""Editions"".""BookId"" IN @ids", new { ids = batch.ToArray() }));
+                }
+
+                var types = paths.ToLookup(row => row.BookId, row => Path.GetExtension(row.Path ?? string.Empty).TrimStart('.').ToLowerInvariant());
+                foreach (var stat in statistics)
+                {
+                    stat.FileTypes = types[stat.BookId].Where(type => type.Length > 0).Distinct().OrderBy(type => type, StringComparer.Ordinal).ToList();
+                }
+
+                return statistics;
             }
+        }
+
+        private sealed class FilePathRow
+        {
+            public int BookId { get; set; }
+            public string Path { get; set; }
         }
 
         private static SqlBuilder Builder(DatabaseType databaseType)

@@ -1,9 +1,11 @@
+using System.Collections.Generic;
 using NzbDrone.Core.AuthorStats;
 
 namespace Chaptarr.Api.V1.Books
 {
     public class BookStatisticsResource
     {
+        public List<string> FileTypes { get; set; } = new List<string>();
         public int BookFileCount { get; set; }
         public int BookCount { get; set; }
         public int AvailableBookCount { get; set; }
@@ -35,6 +37,7 @@ namespace Chaptarr.Api.V1.Books
 
             return new BookStatisticsResource
             {
+                FileTypes = model.FileTypes ?? new List<string>(),
                 BookFileCount = model.BookFileCount,
                 BookCount = model.BookCount,
                 AvailableBookCount = model.AvailableBookCount,

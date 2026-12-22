@@ -17,6 +17,12 @@ import createSetTableOptionReducer from './Creators/Reducers/createSetTableOptio
 
 export const section = 'bookIndex';
 
+// Talearr: the file types the File Type filter offers, audio first.
+const talearrFileTypes = [
+  'mp3', 'm4b', 'm4a', 'mp4', 'aac', 'flac', 'ogg', 'opus', 'wma', 'wav', 'mka',
+  'epub', 'kepub', 'mobi', 'azw3', 'azw', 'pdf', 'cbz', 'cbr'
+];
+
 //
 // State
 
@@ -254,6 +260,14 @@ export const defaultState = {
       const names = [item.narrator, ...(item.availableNarrators || [])].filter(Boolean);
 
       return predicate(names.join(', '), filterValue);
+    },
+
+    // Talearr: the extensions of the book's files (mp3, m4b, epub ...), from its statistics.
+    fileTypes: function(item, filterValue, type) {
+      const predicate = filterTypePredicates[type];
+      const fileTypes = (item.statistics && item.statistics.fileTypes) || [];
+
+      return predicate(fileTypes, filterValue);
     }
   },
 
@@ -376,6 +390,15 @@ export const defaultState = {
       name: 'narrators',
       label: () => 'Any Recording Narrator',
       type: filterBuilderTypes.STRING
+    },
+    {
+      // Talearr: a fixed list, since the posters view does not hold every book to read them from.
+      name: 'fileTypes',
+      label: () => 'File Type',
+      type: filterBuilderTypes.ARRAY,
+      optionsSelector: function() {
+        return talearrFileTypes.map((id) => ({ id, name: id.toUpperCase() }));
+      }
     }
   ]
 };

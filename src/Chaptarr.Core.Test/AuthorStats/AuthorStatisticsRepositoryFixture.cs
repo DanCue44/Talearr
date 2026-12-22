@@ -206,6 +206,28 @@ INSERT INTO ""BookFiles"" (""Id"", ""EditionId"", ""Size"") VALUES
             });
         }
 
+        [Test]
+        public void should_return_sorted_distinct_file_types_for_requested_books()
+        {
+            WithRepository((repository, connectionString) =>
+            {
+                using (var connection = new SqliteConnection(connectionString))
+                {
+                    connection.Open();
+                    connection.Execute(@"UPDATE ""BookFiles"" SET ""Path"" = 'first.MP3' WHERE ""Id"" = 1000;
+UPDATE ""BookFiles"" SET ""Path"" = 'second.mp3' WHERE ""Id"" = 1001;
+INSERT INTO ""BookFiles"" (""Id"", ""EditionId"", ""Size"", ""Path"") VALUES (1002, 100, 1, 'third.m4b');
+UPDATE ""BookFiles"" SET ""Path"" = 'other.flac' WHERE ""Id"" = 2000;");
+                }
+
+                var stats = repository.BookStatistics(new[] { 10, 11 }, null).ToDictionary(stat => stat.BookId);
+                Assert.That(stats.Keys, Is.EquivalentTo(new[] { 10, 11 }));
+                Assert.That(stats[10].FileTypes, Is.EqualTo(new[] { "m4b", "mp3" }));
+                Assert.That(stats[11].FileTypes, Is.Empty);
+                Assert.That(repository.AuthorStatistics(1).Single(stat => stat.BookId == 10).FileTypes, Is.EqualTo(new[] { "m4b", "mp3" }));
+            });
+        }
+
         private static void WithRepository(Action<AuthorStatisticsRepository, string> action)
         {
             var databasePath = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"author_stats_{Guid.NewGuid():N}.db");
@@ -244,7 +266,8 @@ CREATE TABLE ""Editions"" (
 CREATE TABLE ""BookFiles"" (
     ""Id"" INTEGER PRIMARY KEY,
     ""EditionId"" INTEGER NOT NULL,
-    ""Size"" INTEGER NOT NULL
+    ""Size"" INTEGER NOT NULL,
+    ""Path"" TEXT NULL
 );
 
 CREATE INDEX ""IX_Editions_BookId_Monitored_Id""
