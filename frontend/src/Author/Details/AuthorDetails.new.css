@@ -1,0 +1,110 @@
+.contentBody {
+  composes: contentBody from '~Components/Page/PageContentBody.css';
+
+  scrollbar-gutter: stable;
+}
+
+.innerContentBody {
+  padding: 0;
+}
+
+.errorMessage {
+  margin-top: 20px;
+  text-align: center;
+  font-size: 20px;
+}
+
+.metadataMessage {
+  color: var(--helpTextColor);
+  text-align: center;
+  font-weight: 300;
+  font-size: 20px;
+}
+
+.contentContainer {
+  padding: 20px;
+}
+
+.tabList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 20px;
+  padding: 0;
+}
+
+.tab {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 20px;
+  color: var(--helpTextColor);
+  list-style: none;
+  cursor: pointer;
+}
+
+.countTab {
+  width: 110px;
+}
+
+.selectedTab {
+  background-color: var(--sidebarActiveBackgroundColor);
+  color: var(--textColor);
+  font-weight: 700;
+}
+
+.tabContent {
+  margin-top: 20px;
+}
+
+.filterIcon {
+  float: right;
+}
+
+.header {
+  composes: container from '~Components/Swipe/SwipeHeader.css';
+}
+
+.authorNavigationButtons {
+  position: absolute;
+  right: 0;
+  z-index: 1;
+  margin-top: 10px;
+  padding: 30px;
+  white-space: nowrap;
+}
+
+.authorUpButton,
+.authorNavigationButton {
+  composes: button from '~Components/Link/IconButton.css';
+
+  margin-left: 5px;
+  width: 30px;
+  color: #e1e2e3;
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--iconButtonHoverLightColor);
+  }
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .contentBody {
+    scrollbar-gutter: auto;
+  }
+
+  .contentContainer {
+    padding: 20px 0;
+  }
+
+  .authorNavigationButtons {
+    padding: 15px;
+  }
+
+  .authorNavigationButtons {
+    margin-top: 5px;
+  }
+
+  .authorNavigationButton {
+    display: none;
+  }
+}

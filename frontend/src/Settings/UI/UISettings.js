@@ -14,6 +14,7 @@ import SettingsToolbarConnector from 'Settings/SettingsToolbarConnector';
 import themes from 'Styles/Themes';
 import titleCase from 'Utilities/String/titleCase';
 import translate from 'Utilities/String/translate';
+import TalearrLook from './TalearrLook';
 
 export const firstDayOfWeekOptions = [
   { key: 0, value: 'Sunday' },
@@ -186,6 +187,9 @@ class UISettings extends Component {
                 <FieldSet
                   legend={translate('Style')}
                 >
+                  {/* Talearr: classic or new look; saved at once, outside this form */}
+                  <TalearrLook />
+
                   <FormGroup>
                     <FormLabel>{translate('Theme')}</FormLabel>
                     <FormInputGroup

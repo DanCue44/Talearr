@@ -204,6 +204,17 @@ jobs:
           # pipe early would kill curl with SIGPIPE (exit 141).
           curl -fsS "http://$app_ip:8789/" -o index.html
           grep '<title>Talearr</title>' index.html >/dev/null || { echo "UI title is not Talearr"; exit 1; }
+
+          # The optional new look: in the image, served when chosen, and classic again after.
+          look_url="http://$app_ip:8789/api/v1/config/talearrlook/1"
+          curl -fsS -X PUT -H "X-Api-Key: $key" -H "Content-Type: application/json" -d '{"id":1,"look":"new"}' "$look_url" -o look.json
+          grep -E '"newLookAvailable": ?true' look.json >/dev/null || { echo "The image has no new look"; exit 1; }
+          curl -fsS "http://$app_ip:8789/" -o index-new.html
+          grep '<title>Talearr</title>' index-new.html >/dev/null || { echo "New look title is not Talearr"; exit 1; }
+          if cmp -s index.html index-new.html; then echo "The new look was not served"; exit 1; fi
+          curl -fsS -X PUT -H "X-Api-Key: $key" -H "Content-Type: application/json" -d '{"id":1,"look":"classic"}' "$look_url" -o look.json
+          curl -fsS "http://$app_ip:8789/" -o index-classic.html
+          cmp -s index.html index-classic.html || { echo "Classic was not served again"; exit 1; }
           curl -fsS "http://$app_ip:8789/initialize.json" -H "X-Api-Key: $key" -o initialize.json
           grep '"talearrVersion"' initialize.json >/dev/null || { echo "initialize.json has no talearrVersion"; exit 1; }
           cat initialize.json

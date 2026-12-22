@@ -1,0 +1,123 @@
+.tabs {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 14px 12px 6px;
+  background-color: var(--pageBackground);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border-radius: 20px;
+  color: var(--helpTextColor);
+  font-size: $largeFontSize;
+  line-height: 1.2;
+
+  &:hover,
+  &:focus {
+    color: var(--textColor);
+    text-decoration: none;
+  }
+}
+
+/* The current page is a filled pill, with no colored line under it */
+.isCurrent {
+  background-color: var(--sidebarActiveBackgroundColor);
+  color: var(--textColor);
+  font-weight: 700;
+}
+
+.status {
+  margin-left: 8px;
+}
+
+/* The pages inside a tab: smaller, outlined when current */
+.subPages {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 2px 2px;
+}
+
+.subPage {
+  padding: 6px 12px;
+  border: 1px solid var(--borderColor);
+  border-radius: 8px;
+  color: var(--helpTextColor);
+  font-size: $defaultFontSize;
+  line-height: 1.2;
+
+  &:hover,
+  &:focus {
+    color: var(--textColor);
+    text-decoration: none;
+  }
+}
+
+.isCurrentSubPage {
+  border-color: var(--textColor);
+  background-color: var(--textColor);
+  color: var(--pageBackground);
+  font-weight: 700;
+
+  &:hover,
+  &:focus {
+    color: var(--pageBackground);
+  }
+}
+
+/* The section name, above its pages */
+.title {
+  flex: 0 0 100%;
+  margin: 0 0 8px;
+  padding: 0 14px;
+  font-weight: 700;
+  font-size: 30px;
+  font-family: $displayFontFamily;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+/* Settings on a wide screen: the pages as a grouped list beside the page */
+.side {
+  flex: 0 0 220px;
+  overflow-y: auto;
+  padding: 18px 8px 24px;
+  background-color: var(--pageBackground);
+
+  .title {
+    margin-bottom: 16px;
+    padding: 0 12px;
+  }
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 16px;
+}
+
+.groupTitle {
+  padding: 0 12px 4px;
+  color: var(--helpTextColor);
+  font-size: 13px;
+}
+
+.sideLink {
+  display: flex;
+  align-items: center;
+  padding: 7px 12px;
+  border-radius: 8px;
+  color: var(--textColor);
+
+  &:hover,
+  &:focus {
+    color: var(--textColor);
+    text-decoration: none;
+  }
+}

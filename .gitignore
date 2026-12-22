@@ -150,3 +150,6 @@ docs/api/
 Tools/ffmpeg/*/
 Tools/ffprobe/*/
 !Tools/README.md
+
+# Talearr: the generated source tree of the new look (frontend/build/prepareNewLook.js)
+frontend/.newlook/

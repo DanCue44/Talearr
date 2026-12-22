@@ -1,0 +1,39 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.main {
+  position: relative; /* need this to position inner content - is this really needed? */
+  display: flex;
+  flex: 1 1 auto;
+}
+
+/* Talearr: the tab row sits above the page */
+.content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Settings: the list of pages sits beside the page */
+.contentWithSideList {
+  composes: content;
+
+  flex-direction: row;
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .page {
+    flex-grow: 1;
+    height: initial;
+  }
+
+  /* room for the floating menu */
+  .content {
+    padding-bottom: 100px;
+  }
+}

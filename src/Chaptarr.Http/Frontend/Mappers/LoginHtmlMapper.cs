@@ -11,21 +11,28 @@ namespace Chaptarr.Http.Frontend.Mappers
     public class LoginHtmlMapper : HtmlMapperBase
     {
         private readonly IConfigFileProvider _configFileProvider;
+        private readonly NzbDrone.Core.Talearr.Look.ITalearrLookService _look;
+        private readonly string _classicUiFolder;
 
         public LoginHtmlMapper(IAppFolderInfo appFolderInfo,
                                IDiskProvider diskProvider,
                                Lazy<ICacheBreakerProvider> cacheBreakProviderFactory,
                                IConfigFileProvider configFileProvider,
-                               Logger logger)
+                               Logger logger,
+                               NzbDrone.Core.Talearr.Look.ITalearrLookService look = null)
             : base(diskProvider, cacheBreakProviderFactory, logger)
         {
             _configFileProvider = configFileProvider;
-            HtmlPath = Path.Combine(appFolderInfo.StartUpFolder, configFileProvider.UiFolder, "login.html");
+            _look = look;
+            _classicUiFolder = Path.Combine(appFolderInfo.StartUpFolder, configFileProvider.UiFolder);
+            HtmlPath = Path.Combine(_classicUiFolder, "login.html");
             UrlBase = configFileProvider.UrlBase;
         }
 
         public override string Map(string resourceUrl)
         {
+            // Talearr: the sign-in page of the look this install shows.
+            HtmlPath = Path.Combine(_look?.ResolveUiFolder(_classicUiFolder) ?? _classicUiFolder, "login.html");
             return HtmlPath;
         }
 

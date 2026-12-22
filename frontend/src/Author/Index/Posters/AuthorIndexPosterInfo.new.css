@@ -1,0 +1,8 @@
+.info {
+  @add-mixin truncate;
+
+  height: 19px;
+  color: var(--helpTextColor);
+  font-size: 13px;
+  line-height: 19px;
+}

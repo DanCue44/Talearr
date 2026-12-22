@@ -1,0 +1,50 @@
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 32px 48px;
+}
+
+.heading {
+  margin: 0;
+  font-family: $displayFontFamily;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.link {
+  composes: link from '~Components/Link/Link.css';
+
+  display: block;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--borderColor);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: none;
+
+    & .name {
+      color: var(--linkHoverColor);
+    }
+  }
+}
+
+.name {
+  color: var(--textColor);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.search {
+  max-width: 420px;
+  margin-bottom: 24px;
+}
+
+.summary {
+  color: var(--helpTextColor);
+}
+
+@media (max-width: 350px) {
+  .groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

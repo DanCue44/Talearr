@@ -1,0 +1,69 @@
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  min-width: 0;
+  border: 1px solid var(--borderColor);
+  border-radius: 10px;
+  color: var(--textColor);
+  text-align: left;
+
+  &:hover,
+  &:focus {
+    color: var(--textColor);
+    text-decoration: none;
+  }
+}
+
+/* The format on screen is the filled one */
+.isCurrent {
+  border-color: transparent;
+  background-color: var(--cardBackgroundColor);
+}
+
+.missing {
+  color: var(--helpTextColor);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.name {
+  flex: 1 1 auto;
+  font-weight: 700;
+  font-size: 19px;
+  font-family: $displayFontFamily;
+}
+
+.status {
+  flex: none;
+  font-size: $defaultFontSize;
+}
+
+.have {
+  color: var(--successColor);
+}
+
+.wanted {
+  color: var(--textColor);
+}
+
+.none {
+  color: var(--helpTextColor);
+}
+
+.detail {
+  color: var(--helpTextColor);
+  font-size: $defaultFontSize;
+}

@@ -9,11 +9,13 @@ namespace Chaptarr.Http.Frontend.Mappers
     public class RobotsTxtMapper : StaticResourceMapperBase
     {
         private readonly IAppFolderInfo _appFolderInfo;
+        private readonly NzbDrone.Core.Talearr.Look.ITalearrLookService _look;
         private readonly IConfigFileProvider _configFileProvider;
 
-        public RobotsTxtMapper(IAppFolderInfo appFolderInfo, IDiskProvider diskProvider, IConfigFileProvider configFileProvider, Logger logger)
+        public RobotsTxtMapper(IAppFolderInfo appFolderInfo, IDiskProvider diskProvider, IConfigFileProvider configFileProvider, Logger logger, NzbDrone.Core.Talearr.Look.ITalearrLookService look = null)
             : base(diskProvider, logger)
         {
+            _look = look;
             _appFolderInfo = appFolderInfo;
             _configFileProvider = configFileProvider;
         }
@@ -22,12 +24,19 @@ namespace Chaptarr.Http.Frontend.Mappers
         {
             var path = Path.Combine("Content", "robots.txt");
 
-            return Path.Combine(_appFolderInfo.StartUpFolder, _configFileProvider.UiFolder, path);
+            return Path.Combine(UiFolder(), path);
         }
 
         protected override string GetAllowedRoot(string resourceUrl)
         {
-            return Path.Combine(_appFolderInfo.StartUpFolder, _configFileProvider.UiFolder);
+            return UiFolder();
+        }
+
+        // Talearr: the classic look, or the new look inside it when that is chosen.
+        private string UiFolder()
+        {
+            var classic = Path.Combine(_appFolderInfo.StartUpFolder, _configFileProvider.UiFolder);
+            return _look?.ResolveUiFolder(classic) ?? classic;
         }
 
         public override bool CanHandle(string resourceUrl)

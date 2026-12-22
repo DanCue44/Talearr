@@ -1,0 +1,121 @@
+.header {
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: $headerHeight;
+  background-color: var(--pageHeaderBackgroundColor);
+  color: var(--pageHeaderColor);
+}
+
+.logoContainer {
+  display: flex;
+  align-items: center;
+  flex: 0 0 $sidebarWidth;
+  padding-left: 20px;
+}
+
+.logoLink {
+  display: flex;
+  align-items: center;
+  color: var(--pageHeaderColor);
+  text-decoration: none;
+  line-height: 0;
+
+  &:hover,
+  &:focus {
+    color: var(--pageHeaderColor);
+    text-decoration: none;
+  }
+}
+
+/* Talearr wordmark: "Tale" plus "arr" in the brand orange */
+.wordmark {
+  margin-left: 10px;
+  font-weight: 700;
+  font-size: 23px;
+  font-family: $displayFontFamily;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+.wordmarkAccent {
+  color: #ec703e;
+}
+
+.logo {
+  width: 36px;
+  height: 36px;
+}
+
+.sidebarToggleContainer {
+  display: none;
+  justify-content: center;
+  flex: 0 0 45px;
+  margin-right: 14px;
+}
+
+.right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-grow: 1;
+}
+
+.donate {
+  composes: link from '~Components/Link/Link.css';
+
+  width: 30px;
+  color: inherit;
+  text-align: center;
+  line-height: 60px;
+
+  &:hover {
+    color: var(--themeDarkColor);
+  }
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .logoContainer {
+    flex: 0 0 60px;
+  }
+
+  .wordmark {
+    display: none;
+  }
+
+  .sidebarToggleContainer {
+    display: none;
+  }
+
+  .donate {
+    display: none;
+  }
+}
+
+/* Talearr: the one main action */
+.add {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background-color: var(--primaryBackgroundColor);
+  color: var(--primaryButtonTextColor);
+  font-weight: 700;
+  line-height: 1.2;
+
+  &:hover,
+  &:focus {
+    background-color: var(--primaryHoverBackgroundColor);
+    color: var(--primaryButtonTextColor);
+    text-decoration: none;
+  }
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .add {
+    display: none;
+  }
+}

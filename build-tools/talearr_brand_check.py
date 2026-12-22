@@ -217,6 +217,17 @@ MUST_KEEP_FORMAT_POLICY = [
 
 # Migration from Readarr, Bookshelf and LazyLibrarian (docs/TALEARR_MIGRATION.md). Pin the
 # promises: the source is only read, imported clients and indexers start disabled.
+# The optional new look (docs/TALEARR_REFERENCE.md#looks). Pin the promises: classic is the
+# default, the classic source tree is built as it is, and the server follows the setting.
+MUST_KEEP_LOOKS = [
+    ("src/NzbDrone.Core/Talearr/Look/TalearrLook.cs", r'\? New : Classic;', "looks: classic unless the new look is chosen"),
+    ("src/Chaptarr.Http/Frontend/Mappers/IndexHtmlMapper.cs", r"ResolveUiFolder", "looks: the page follows the chosen look"),
+    ("src/Chaptarr.Http/Frontend/Mappers/StaticResourceMapper.cs", r"ResolveUiFolder", "looks: scripts and styles follow the chosen look"),
+    ("package.json", r'"build": "yarn build:classic && yarn build:new"', "looks: both looks are built"),
+    ("frontend/build/webpack.config.js", r"path\.join\('UI', 'new'\)", "looks: the new look is built into UI/new"),
+    ("frontend/src/Settings/UI/UISettings.js", r"<TalearrLook />", "looks: the Look setting on Settings > UI"),
+]
+
 MUST_KEEP_MIGRATION = [
     ("src/NzbDrone.Core/Talearr/Migration/TalearrMigrationBackupReader.cs", r"Mode = SqliteOpenMode\.ReadOnly", "migration: the source database copy is opened read-only"),
     ("src/NzbDrone.Core/Talearr/Migration/TalearrMigrationModels.cs", r"public bool EnableImportedProviders \{ get; set; \}\n", "migration: imported providers are disabled by default"),
@@ -327,7 +338,7 @@ def read(rel: str) -> str | None:
 def main() -> int:
     failures: list[str] = []
 
-    for rel, pattern, why in MUST_HAVE_BRAND + MUST_KEEP_UPSTREAM + MUST_KEEP_TALEARR_HOOKS + MUST_KEEP_RECORDINGS + MUST_KEEP_AUDIOBOOKSHELF + MUST_KEEP_SERIES + MUST_KEEP_WISHLISTS + MUST_KEEP_FORMAT_POLICY + MUST_KEEP_MIGRATION:
+    for rel, pattern, why in MUST_HAVE_BRAND + MUST_KEEP_UPSTREAM + MUST_KEEP_TALEARR_HOOKS + MUST_KEEP_RECORDINGS + MUST_KEEP_AUDIOBOOKSHELF + MUST_KEEP_SERIES + MUST_KEEP_WISHLISTS + MUST_KEEP_FORMAT_POLICY + MUST_KEEP_MIGRATION + MUST_KEEP_LOOKS:
         text = read(rel)
         if text is None:
             failures.append(f"missing file {rel} ({why})")

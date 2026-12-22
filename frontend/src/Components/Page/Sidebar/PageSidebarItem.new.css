@@ -1,0 +1,57 @@
+.item {
+  color: var(--sidebarColor);
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  margin: 2px 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--sidebarColor);
+  font-size: $largeFontSize;
+
+  &:hover,
+  &:focus {
+    color: var(--pageHeaderColor);
+    text-decoration: none;
+  }
+}
+
+.childLink {
+  composes: link;
+}
+
+/* Talearr: the current section is a filled pill, with no colored edge */
+.isActiveLink,
+.isActiveParentLink {
+  background-color: var(--sidebarActiveBackgroundColor);
+  color: var(--pageHeaderColor);
+  font-weight: 700;
+
+  .iconContainer {
+    color: var(--themeRed);
+  }
+}
+
+.iconContainer {
+  display: inline-block;
+  flex: none;
+  margin-right: 12px;
+  width: 20px;
+  text-align: center;
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.noIcon {
+  margin-left: 32px;
+}
+
+.status {
+  flex: none;
+  margin-left: 8px;
+}

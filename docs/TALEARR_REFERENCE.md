@@ -216,6 +216,32 @@ works; nothing is hidden or removed. See [TALEARR_AUTHOR_PAGE.md](TALEARR_AUTHOR
 Storage: book tag links in the `BookTags` table of `talearr.db` (lost only if that file is
 recreated), one `talearr.metadataprofile.<id>` row per profile in the `Config` table.
 
+## Looks
+
+Talearr has two looks of its web interface, and each install picks one in **Settings > UI >
+Look**:
+
+- **Classic** (the default): the interface as it has always been. An install that never touches
+  the setting keeps it, update after update.
+- **New**: the redesigned interface. Gray and orange like talearr.com, a six-item menu with each
+  section's pages as tabs, an Add button in the top bar, a floating menu on phones, two lines
+  under every cover that show the audiobook and the ebook (in the library, wanted or not
+  wanted), both formats side by side on the book page, and Settings as a grouped list.
+
+Changing the setting reloads the page; switching back is the same setting. Every feature works
+in both looks.
+
+How it is built: the classic look is `frontend/src` as it is. The new look is the same tree
+with every `X.new.js` / `X.new.css` file put in place of its `X` twin
+(`frontend/build/prepareNewLook.js`). `yarn build` builds classic into `UI` and the new look
+into `UI/new`, and the server serves one or the other. A change to a file that has a `.new`
+twin goes into both files.
+
+API: `GET|PUT /api/v1/config/talearrlook` with `{ "look": "classic" | "new" }`.
+`newLookAvailable` is false on an install without the new look's files.
+
+Storage: the row `talearr.ui.look` in the `Config` table.
+
 ## Change cover
 
 **Change Cover** on the book page picks another cover for a book. Pick a cover on the right to

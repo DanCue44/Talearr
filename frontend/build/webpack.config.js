@@ -10,9 +10,16 @@ const TerserPlugin = require('terser-webpack-plugin');
 // const ForkTsCheckerWebpackPlugin = require('fork-ts-checker-webpack-plugin');
 
 module.exports = (env) => {
-  const uiFolder = 'UI';
+  // Talearr: `--env newLook` builds the opt-in new look from frontend/.newlook/src (made by
+  // prepareNewLook.js) into UI/new, next to the classic look in UI.
+  const isNewLook = !!env.newLook;
+  const uiFolder = isNewLook ? path.join('UI', 'new') : 'UI';
   const frontendFolder = path.join(__dirname, '..');
-  const srcFolder = path.join(frontendFolder, 'src');
+  const srcPath = isNewLook ? 'frontend/.newlook/src' : 'frontend/src';
+  const srcFolder = path.join(frontendFolder, isNewLook ? path.join('.newlook', 'src') : 'src');
+
+  // postcss.config.js reads its variable and mixin files from the same tree.
+  process.env.TALEARR_UI_SRC = srcPath;
   const isProduction = !!env.production;
   const isProfiling = isProduction && !!env.profile;
   const inlineWebWorkers = 'no-fallback';
@@ -117,7 +124,7 @@ module.exports = (env) => {
       }),
 
       new HtmlWebpackPlugin({
-        template: 'frontend/src/index.ejs',
+        template: `${srcPath}/index.ejs`,
         filename: 'index.html',
         publicPath: '/',
         inject: false,
@@ -133,31 +140,31 @@ module.exports = (env) => {
             copy: [
               // HTML
               {
-                source: 'frontend/src/*.html',
+                source: `${srcPath}/*.html`,
                 destination: distFolder
               },
 
               // Fonts
               {
-                source: 'frontend/src/Content/Fonts/*.*',
+                source: `${srcPath}/Content/Fonts/*.*`,
                 destination: path.join(distFolder, 'Content/Fonts')
               },
 
               // Icon Images
               {
-                source: 'frontend/src/Content/Images/Icons/*.*',
+                source: `${srcPath}/Content/Images/Icons/*.*`,
                 destination: path.join(distFolder, 'Content/Images/Icons')
               },
 
               // Images
               {
-                source: 'frontend/src/Content/Images/*.*',
+                source: `${srcPath}/Content/Images/*.*`,
                 destination: path.join(distFolder, 'Content/Images')
               },
 
               // Robots
               {
-                source: 'frontend/src/Content/robots.txt',
+                source: `${srcPath}/Content/robots.txt`,
                 destination: path.join(distFolder, 'Content/robots.txt')
               }
             ]

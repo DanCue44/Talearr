@@ -1,0 +1,34 @@
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0 0;
+  height: 30px;
+}
+
+.line {
+  display: block;
+  width: 100%;
+  height: 9px;
+  fill: none;
+}
+
+.audio {
+  stroke: var(--formatAudioColor);
+}
+
+.ebook {
+  stroke: var(--formatEbookColor);
+}
+
+.have {
+  opacity: 1;
+}
+
+.wanted {
+  opacity: 0.32;
+}
+
+.none {
+  stroke: var(--borderColor);
+}
