@@ -48,9 +48,11 @@
   outline: 0;
 }
 
+/* Talearr: the chosen option is filled with the brand color */
 .active {
-  background-color: var(--successColor);
-  color: var(--white);
+  background-color: var(--talearrOrange);
+  color: #1b0f08;
+  font-weight: 700;
 }
 
 .disabled {
