@@ -37,13 +37,18 @@ const links = [
         title: () => translate('Authors'),
         to: '/authors'
       },
+      // Talearr: every series in the library, books and audiobooks (#35)
+      {
+        title: () => translate('Series'),
+        to: '/talearr/series'
+      },
       // Talearr: comics and manga; adding, wanted and settings sit with the books ones
       {
         title: () => 'Comics',
         to: '/comics'
       },
-      // Talearr: Series, Duplicates (Books toolbar) and Bookshelf (Authors toolbar) are
-      // opened from their pages, so the menu stays as short as Sonarr's.
+      // Talearr: Duplicates (Books toolbar) and Bookshelf (Authors toolbar) are opened from
+      // their pages, so the menu stays as short as Sonarr's.
       {
         title: () => translate('AddNew'),
         to: '/add/search'
