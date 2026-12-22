@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.91 - 2026-12-21
+
+### Fixed
+- A book by two authors who are both in the library no longer shows as missing under the author whose listing does not hold the file. That listing now says "In library" and names the author the file is under, counts as available for the author, and leaves Wanted and the missing searches, so the book is not downloaded a second time. Nothing has to be imported again (#33).
+
 ## 0.18.90 - 2026-12-21
 
 ### Fixed
