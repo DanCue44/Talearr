@@ -2,6 +2,17 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.92 - 2026-12-22
+
+### Added
+- Change Cover on the book page. Pick a cover from the book's other editions, Audible, Apple Books or Open Library, upload an image from your computer, or paste a link to one. The chosen cover stays through refreshes, and where Talearr writes a cover file into the book's folder, that file is updated too (#34).
+- Series has its own entry in the Library menu, next to Authors and Books (#35).
+- An optional new look for the whole app: Settings > UI > Look. Classic stays the default, so nothing changes unless you pick New. Saving reloads the page, and you can switch back the same way.
+
+### Changed
+- The selected format in the Ebook / Audiobook switch is now shown in the Talearr orange.
+- A toolbar button that cannot be used right now is shown in the toolbar's own color, dimmed, instead of grey.
+
 ## 0.18.91 - 2026-12-21
 
 ### Fixed
