@@ -295,8 +295,15 @@ jobs:
             [[ -z "$tag" ]] && continue
             prev="$(docker image inspect -f '{{.Id}}' "$tag" 2>/dev/null || true)"
             docker tag "$CI_KEY:smoke" "$tag"
-            push_ok=true
-            docker push "$tag" || push_ok=false
+            # GHCR sometimes answers "unknown blob" partway through an upload. Layers that
+            # got through stay there, so a retry only sends what is missing.
+            push_ok=false
+            for attempt in 1 2 3 4; do
+              if docker push "$tag"; then push_ok=true; break; fi
+              if [[ $attempt == 4 ]]; then break; fi
+              echo "::warning::docker push $tag attempt $attempt failed, retrying in $((attempt * 20))s"
+              sleep $((attempt * 20))
+            done
             if [[ -n "$prev" ]]; then docker tag "$prev" "$tag"; else docker rmi "$tag" >/dev/null; fi
             [[ "$push_ok" == true ]] || exit 1
           done <<< "$TAGS"
