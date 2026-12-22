@@ -135,6 +135,7 @@ namespace Chaptarr.Core.Test.Talearr.Catalog
                 }),
                 Proxy<IMapCoversToLocal>(new Dictionary<string, Func<MethodInfo, object[], object>>
                 {
+                    [nameof(IMapCoversToLocal.HasChosenBookCover)] = (_, _) => false,
                     [nameof(IMapCoversToLocal.ConvertToLocalUrls)] = (_, _) => null
                 }),
                 Proxy<IUpgradableSpecification>(new Dictionary<string, Func<MethodInfo, object[], object>>()),

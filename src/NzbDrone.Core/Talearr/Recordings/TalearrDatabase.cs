@@ -415,6 +415,16 @@ SELECT BookFileId, 0, BookId, SourcePath, SourceSize, DeliveredPath, State, Atte
 DROP TABLE ReaderHandoffDeliveries;
 ALTER TABLE ReaderHandoffDeliveries_new RENAME TO ReaderHandoffDeliveries;
 CREATE INDEX IF NOT EXISTS IX_ReaderHandoffDeliveries_State ON ReaderHandoffDeliveries (State);
+",
+
+            // 19: the cover a user picked for a book (Talearr/Covers), by book row id, so the
+            // audiobook and the ebook have their own. Losing it shows the edition's cover again.
+            @"
+CREATE TABLE IF NOT EXISTS CoverChoices (
+    BookId    INTEGER NOT NULL PRIMARY KEY,
+    Url       TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
 "
         };
 

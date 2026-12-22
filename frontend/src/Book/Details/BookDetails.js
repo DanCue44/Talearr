@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import React, { Component } from 'react';
 import { Tab, TabList, TabPanel, Tabs } from 'react-tabs';
 import AuthorHistoryTable from 'Author/History/AuthorHistoryTable';
+import TalearrChangeCoverModal from 'Book/Cover/TalearrChangeCoverModal';
 import DeleteBookModal from 'Book/Delete/DeleteBookModal';
 import EditBookModalConnector from 'Book/Edit/EditBookModalConnector';
 import TalearrEditBookDetailsModal from 'Book/EditDetails/TalearrEditBookDetailsModal';
@@ -44,6 +45,7 @@ class BookDetails extends Component {
       isRetagModalOpen: false,
       isEditBookModalOpen: false,
       isEditDetailsModalOpen: false,
+      isChangeCoverModalOpen: false,
       isDeleteBookModalOpen: false,
       selectedTabIndex: 0
     };
@@ -87,6 +89,15 @@ class BookDetails extends Component {
 
   onEditBookModalClose = () => {
     this.setState({ isEditBookModalOpen: false });
+  };
+
+  // Talearr: pick another cover (Audible, Apple Books, Open Library or a link).
+  onChangeCoverPress = () => {
+    this.setState({ isChangeCoverModalOpen: true });
+  };
+
+  onChangeCoverModalClose = () => {
+    this.setState({ isChangeCoverModalOpen: false });
   };
 
   // Talearr: edit the title, series and narrators the metadata provider got wrong.
@@ -159,6 +170,7 @@ class BookDetails extends Component {
       isRetagModalOpen,
       isEditBookModalOpen,
       isEditDetailsModalOpen,
+      isChangeCoverModalOpen,
       isDeleteBookModalOpen,
       selectedTabIndex
     } = this.state;
@@ -242,6 +254,12 @@ class BookDetails extends Component {
               title="Fix the title, series or narrators from the metadata provider"
               iconName={icons.INFO}
               onPress={this.onEditDetailsPress}
+            />
+
+            <PageToolbarButton
+              label="Change Cover"
+              iconName={icons.COVER}
+              onPress={this.onChangeCoverPress}
             />
 
             <PageToolbarButton
@@ -471,6 +489,13 @@ class BookDetails extends Component {
             bookId={id}
             authorId={author.id}
             onModalClose={this.onEditDetailsModalClose}
+          />
+
+          <TalearrChangeCoverModal
+            isOpen={isChangeCoverModalOpen}
+            bookId={id}
+            authorId={author.id}
+            onModalClose={this.onChangeCoverModalClose}
           />
 
           <DeleteBookModal

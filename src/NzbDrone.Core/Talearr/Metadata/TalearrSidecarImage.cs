@@ -23,6 +23,9 @@ namespace NzbDrone.Core.Talearr.Metadata
         public List<TalearrCoverCandidate> Candidates { get; }
         public string BookTitle { get; }
 
+        // The user picked or removed a cover, so it replaces the one in the folder even if smaller.
+        public bool ReplaceLarger { get; init; }
+
         // What MetadataService remembers as the image's source: the rules version and every
         // candidate URL. A new candidate (an edition gains a cover) makes Talearr look again.
         public string SourceKey => RulesVersion + "|" + string.Join("|", Candidates.Select(c => c.Url));

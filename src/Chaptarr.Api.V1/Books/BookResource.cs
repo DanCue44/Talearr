@@ -65,6 +65,10 @@ namespace Chaptarr.Api.V1.Books
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<MediaCover> WorkImages { get; set; }
+
+        // Talearr: true when Images holds the cover a user picked for this book
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool TalearrCoverChosen { get; set; }
         public AddBookOptions AddOptions { get; set; }
         public string RemoteCover { get; set; }
         public List<BookFileResource> BookFiles { get; set; }

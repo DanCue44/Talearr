@@ -27,6 +27,7 @@ namespace NzbDrone.Core.Talearr.Metadata
         private static readonly TimeSpan NegativeCacheTime = TimeSpan.FromHours(12);
         private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(30);
 
+        private readonly NzbDrone.Core.Talearr.Covers.ITalearrCoverUploadStore _coverUploads;
         private readonly IHttpClient _httpClient;
         private readonly IDiskProvider _diskProvider;
         private readonly IMediaFileAttributeService _mediaFileAttributeService;
@@ -36,8 +37,10 @@ namespace NzbDrone.Core.Talearr.Metadata
         public TalearrSidecarCoverWriter(IHttpClient httpClient,
                                          IDiskProvider diskProvider,
                                          IMediaFileAttributeService mediaFileAttributeService,
-                                         Logger logger)
+                                         Logger logger,
+                                         NzbDrone.Core.Talearr.Covers.ITalearrCoverUploadStore coverUploads = null)
         {
+            _coverUploads = coverUploads;
             _httpClient = httpClient;
             _diskProvider = diskProvider;
             _mediaFileAttributeService = mediaFileAttributeService;
@@ -52,7 +55,7 @@ namespace NzbDrone.Core.Talearr.Metadata
                 return cached.Decision;
             }
 
-            var existing = ReadExistingSize(fullPath);
+            var existing = image.ReplaceLarger ? null : ReadExistingSize(fullPath);
             var decision = TalearrSidecarCover.Choose(image.Candidates, Fetch, existing);
 
             switch (decision.Verdict)
@@ -119,6 +122,12 @@ namespace NzbDrone.Core.Talearr.Metadata
 
         private byte[] Fetch(string url)
         {
+            // A cover the user uploaded is read from the upload store.
+            if (NzbDrone.Core.Talearr.Covers.TalearrCoverUpload.IsUpload(url))
+            {
+                return _coverUploads?.Read(url);
+            }
+
             var request = new HttpRequest(url)
             {
                 RequestTimeout = DownloadTimeout,

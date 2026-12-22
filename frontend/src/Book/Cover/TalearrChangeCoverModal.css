@@ -1,0 +1,199 @@
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px;
+}
+
+.left {
+  display: flex;
+  flex: 0 0 250px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.right {
+  display: flex;
+  flex: 1 1 380px;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.largeImage {
+  max-width: 100%;
+  max-height: 380px;
+  width: 250px;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  width: 250px;
+  height: 375px;
+  border-radius: 12px;
+  background: var(--inputBackgroundColor);
+}
+
+.source {
+  font-weight: 600;
+}
+
+.title {
+  overflow: hidden;
+  color: var(--helpTextColor);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+/* The one main action of the window, in the brand color */
+.use {
+  composes: fullWidth;
+
+  border-color: var(--talearrOrange);
+  background-color: var(--talearrOrange);
+  color: #1b0f08;
+  font-weight: 700;
+
+  &:hover {
+    border-color: var(--talearrOrange);
+    background-color: var(--talearrOrange);
+    color: #1b0f08;
+  }
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pill {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: var(--helpTextColor);
+  text-decoration: none;
+}
+
+.activePill {
+  background: var(--inputBackgroundColor);
+  color: var(--textColor);
+  font-weight: 700;
+}
+
+.grid {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 18px 14px;
+}
+
+.cover {
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  text-decoration: none;
+  opacity: 0.85;
+}
+
+.selected {
+  opacity: 1;
+}
+
+.imageWrap {
+  position: relative;
+}
+
+/* Square audiobook covers and tall book covers both keep their own shape */
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--textColor);
+  color: var(--pageBackground);
+}
+
+.coverSource {
+  overflow: hidden;
+  color: var(--helpTextColor);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.note {
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+/* Your own image: a file or a link, under the preview */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--borderColor);
+}
+
+.option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.option .row {
+  width: 100%;
+}
+
+.fileInput {
+  display: none;
+}
+
+.alert {
+  border: 0;
+}
+
+@media (max-width: 560px) {
+  .left {
+    flex-basis: 100%;
+  }
+}

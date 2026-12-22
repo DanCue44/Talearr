@@ -45,7 +45,10 @@ function createMapStateToProps() {
       const editionImages = (bookDetails.images && bookDetails.images.length) ? bookDetails.images : (book.images || []);
       let images = editionImages;
 
-      if (coverImages && coverImages.length && (book.mediaType !== 'ebook' || !editionImages.length)) {
+      // A cover the user picked for this format always shows on it
+      if (book.talearrCoverChosen) {
+        images = book.images;
+      } else if (coverImages && coverImages.length && (book.mediaType !== 'ebook' || !editionImages.length)) {
         images = coverImages;
       }
 

@@ -9,6 +9,7 @@ using NzbDrone.Core.Extras.Metadata.Files;
 using NzbDrone.Core.MediaCover;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.RootFolders;
+using NzbDrone.Core.Talearr.Covers;
 using NzbDrone.Core.Talearr.Metadata;
 using NzbDrone.Core.Talearr.Titles;
 using MediaCoverModel = NzbDrone.Core.MediaCover.MediaCover;
@@ -29,12 +30,16 @@ namespace NzbDrone.Core.Extras.Metadata.Consumers.AudioBookShelf
         private readonly IBookService _bookService;
         private readonly IEditionService _editionService;
         private readonly ITalearrDisplayTitleService _displayTitles;
+        private readonly ITalearrCoverChoiceService _coverChoices;
 
         public AudioBookShelfMetadata(IRootFolderService rootFolderService,
                                       IBookService bookService,
                                       IEditionService editionService,
-                                      ITalearrDisplayTitleService displayTitles = null)
+                                      ITalearrDisplayTitleService displayTitles = null,
+                                      ITalearrCoverChoiceService coverChoices = null)
         {
+            _coverChoices = coverChoices;
+
             // Talearr: metadata.json carries the same title as the book folder.
             _displayTitles = displayTitles;
             _rootFolderService = rootFolderService;
@@ -127,22 +132,34 @@ namespace NzbDrone.Core.Extras.Metadata.Consumers.AudioBookShelf
             // their full-size forms); MetadataService picks the largest through TalearrSidecarCover.
             var candidates = TalearrSidecarCover.BuildCandidates(book, edition, GetOtherEditions(book, edition), IsEbook(bookFile));
             var first = candidates.FirstOrDefault();
-            if (first == null)
+            var chosenUrl = _coverChoices?.GetUrl(book.Id);
+            if (first == null && chosenUrl == null)
             {
                 return new List<ImageFileResult>();
             }
 
             var listedCover = SelectCover(edition);
-            var extension = NormalizeCoverExtension(first.Source == TalearrCoverSource.Edition ? listedCover?.Extension : null, first.ListedUrl);
+            var extension = first == null
+                ? ".jpg"
+                : NormalizeCoverExtension(first.Source == TalearrCoverSource.Edition ? listedCover?.Extension : null, first.ListedUrl);
             var relativePath = GetSidecarRelativePath(author, bookFile, "cover" + extension);
             if (relativePath.IsNullOrWhiteSpace())
             {
                 return new List<ImageFileResult>();
             }
 
+            // Talearr: a cover the user picked is the only candidate, in the same file as before.
+            if (chosenUrl != null)
+            {
+                candidates = TalearrSidecarCover.ChosenCandidates(chosenUrl);
+            }
+
             return new List<ImageFileResult>
             {
                 new TalearrSidecarImage(relativePath, candidates, SidecarTitle(book, edition), overwriteExisting: true)
+                {
+                    ReplaceLarger = _coverChoices?.OverridesSidecar(book.Id) == true
+                }
             };
         }
 

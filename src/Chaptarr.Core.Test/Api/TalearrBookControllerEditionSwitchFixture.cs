@@ -121,6 +121,7 @@ namespace Chaptarr.Core.Test.Api
                 mediaFileService: null,
                 coverMapper: Proxy<IMapCoversToLocal>(new Dictionary<string, Func<MethodInfo, object[], object>>
                 {
+                    [nameof(IMapCoversToLocal.HasChosenBookCover)] = (_, _) => false,
                     [nameof(IMapCoversToLocal.ConvertToLocalUrls)] = (_, _) => null
                 }),
                 upgradableSpecification: ThrowingProxy<IUpgradableSpecification>(),

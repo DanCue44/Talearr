@@ -1274,10 +1274,14 @@ namespace Chaptarr.Api.V1.Books
                     primary.WorkFormats = BookFormatGroups.ToFormats(group, HasFile);
                     primary.GroupStatistics = BookFormatGroups.SumStatistics(group.Select(b => resourcesById[b.Id].Statistics));
 
-                    var ebookImages = ebook != null ? resourcesById[ebook.Id].Images : null;
-                    if (ebookImages != null && ebookImages.Any())
+                    // The ebook's cover stands for the work, unless only the audiobook's was picked by a user.
+                    var ebookResource = ebook != null ? resourcesById[ebook.Id] : null;
+                    var coverResource = ebookResource?.TalearrCoverChosen == true
+                        ? ebookResource
+                        : group.Select(b => resourcesById[b.Id]).FirstOrDefault(r => r.TalearrCoverChosen) ?? ebookResource;
+                    if (coverResource?.Images?.Any() == true)
                     {
-                        primary.WorkImages = ebookImages;
+                        primary.WorkImages = coverResource.Images;
                     }
                 }
                 else

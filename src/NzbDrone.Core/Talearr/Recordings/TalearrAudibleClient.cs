@@ -36,7 +36,7 @@ namespace NzbDrone.Core.Talearr.Recordings
         AudibleCatalogPage SearchAuthor(string marketplace, string author, int page);
 
         // A keyword search (title, author or both), best matches first; one page of KeywordPageSize.
-        AudibleCatalogPage SearchKeywords(string marketplace, string keywords);
+        AudibleCatalogPage SearchKeywords(string marketplace, string keywords, bool largeImages = false);
 
         // Audnexus, one ASIN per call. Ok, NotFound or RegionUnavailable.
         AudibleLookupResult GetFromAudnexus(string marketplace, string asin);
@@ -195,7 +195,7 @@ namespace NzbDrone.Core.Talearr.Recordings
             return FetchCatalogPage(market, url, result);
         }
 
-        public AudibleCatalogPage SearchKeywords(string marketplace, string keywords)
+        public AudibleCatalogPage SearchKeywords(string marketplace, string keywords, bool largeImages = false)
         {
             var market = TalearrAudibleMarketplaces.Get(marketplace);
             var result = new AudibleCatalogPage();
@@ -205,7 +205,8 @@ namespace NzbDrone.Core.Talearr.Recordings
             }
 
             var url = $"{market.ApiBaseUrl}/1.0/catalog/products?keywords={Uri.EscapeDataString(keywords.Trim())}" +
-                      $"&num_results={KeywordPageSize}&products_sort_by=Relevance&response_groups={AuthorResponseGroups}";
+                      $"&num_results={KeywordPageSize}&products_sort_by=Relevance&response_groups={AuthorResponseGroups}" +
+                      (largeImages ? "&image_sizes=500,1024,2400" : string.Empty);
 
             return FetchCatalogPage(market, url, result);
         }

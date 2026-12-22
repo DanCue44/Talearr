@@ -69,6 +69,7 @@ import {
   faHeart as fasHeart,
   faHistory as fasHistory,
   faHome as fasHome,
+  faImage as fasImage,
   faInfoCircle as fasInfoCircle,
   faLaptop as fasLaptop,
   faLevelUpAlt as fasLevelUpAlt,
@@ -198,6 +199,7 @@ export const PAUSE = fasPause;
 export const PLAY = fasPlay;
 export const PENDING = farClock;
 export const PROFILE = fasUser;
+export const COVER = fasImage;
 export const POSTER = fasTh;
 export const QUEUED = fasCloud;
 export const QUICK = fasRocket;

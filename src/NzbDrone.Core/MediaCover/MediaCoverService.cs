@@ -19,6 +19,8 @@ using NzbDrone.Core.Books;
 using NzbDrone.Core.Books.Events;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.Talearr.Covers;
+using NzbDrone.Core.Talearr.Metadata;
 
 namespace NzbDrone.Core.MediaCover
 {
@@ -28,6 +30,11 @@ namespace NzbDrone.Core.MediaCover
         string GetCoverPath(int entityId, MediaCoverEntity coverEntity, MediaCoverTypes coverType, string extension, int? height = null);
         void EnsureAuthorCovers(Author author);
         void EnsureBookCovers(Book book);
+
+        // Talearr: an image from a link a user picked or typed, with the same address checks as every cover.
+        byte[] DownloadImage(string url) => throw new NotImplementedException();
+        bool HasChosenBookCover(int bookId) => false;
+        void RemoveBookCovers(int bookId) => throw new NotImplementedException();
         Task<EnsureImageResult> EnsureAuthorImage(Author author, MediaCover cover);
     }
 
@@ -49,9 +56,14 @@ namespace NzbDrone.Core.MediaCover
         private readonly IConfigFileProvider _configFileProvider;
         private readonly IEventAggregator _eventAggregator;
         private readonly IDeferredCoverService _deferredCoverService;
+        private readonly ITalearrCoverChoiceService _coverChoices;
+        private readonly ITalearrCoverUploadStore _coverUploads;
         private readonly Logger _logger;
 
         private readonly string _coverRootFolder;
+
+        // Talearr: a picked cover is always stored as a JPEG, whatever its link looks like.
+        private const string ChosenCoverExtension = ".jpg";
 
         private const int MaxImageRedirects = 5;
         private static readonly TimeSpan ImageRequestTimeout = TimeSpan.FromSeconds(30);
@@ -77,8 +89,12 @@ namespace NzbDrone.Core.MediaCover
                                  IEventAggregator eventAggregator,
                                  IDeferredCoverService deferredCoverService,
                                  Logger logger,
-                                 IAuthorService authorService = null)
+                                 IAuthorService authorService = null,
+                                 ITalearrCoverChoiceService coverChoices = null,
+                                 ITalearrCoverUploadStore coverUploads = null)
         {
+            _coverChoices = coverChoices;
+            _coverUploads = coverUploads;
             _mediaCoverProxy = mediaCoverProxy;
             _resizer = resizer;
             _bookService = bookService;
@@ -93,6 +109,28 @@ namespace NzbDrone.Core.MediaCover
             _logger = logger;
 
             _coverRootFolder = appFolderInfo.GetMediaCoverPath();
+        }
+
+        // Talearr: the cover the user picked for the book, or null.
+        private MediaCover GetChosenBookCover(int bookId)
+        {
+            var url = _coverChoices?.GetUrl(bookId);
+            return string.IsNullOrWhiteSpace(url) ? null : MediaCover.WithExtension(MediaCoverTypes.Cover, url, ChosenCoverExtension);
+        }
+
+        public bool HasChosenBookCover(int bookId)
+        {
+            return GetChosenBookCover(bookId) != null;
+        }
+
+        public byte[] DownloadImage(string url)
+        {
+            return GetImageResponse(url, rangeRequest: false).ResponseData;
+        }
+
+        public void RemoveBookCovers(int bookId)
+        {
+            RemoveBookCoverArtifacts(bookId);
         }
 
         private bool TryGetSafeImageUrl(string url, out string safeUrl, out string reason)
@@ -392,6 +430,12 @@ namespace NzbDrone.Core.MediaCover
 
             if (coverEntity == MediaCoverEntity.Book)
             {
+                // Talearr: callers pass the edition's extension; a picked cover has its own.
+                if (coverType == MediaCoverTypes.Cover && _coverChoices?.GetUrl(entityId) != null)
+                {
+                    extension = ChosenCoverExtension;
+                }
+
                 return Path.Combine(GetBookCoverPath(entityId), coverType.ToString().ToLower() + heightSuffix + GetExtension(coverType, extension));
             }
 
@@ -412,6 +456,14 @@ namespace NzbDrone.Core.MediaCover
                 }
 
                 return;
+            }
+
+            // Talearr: the picked cover takes the place of the edition's.
+            if (coverEntity == MediaCoverEntity.Book && covers is List<MediaCover> bookCovers && GetChosenBookCover(entityId) is { } chosen)
+            {
+                bookCovers.RemoveAll(cover => cover == null || cover.CoverType == MediaCoverTypes.Cover);
+                bookCovers.Insert(0, chosen);
+                coverList = bookCovers.ToList();
             }
 
             MediaCover selectedAuthorCover = null;
@@ -479,6 +531,13 @@ namespace NzbDrone.Core.MediaCover
                 {
                     mediaCover.Url = remoteUrl;
                     _mediaCoverProxy.ProxyRemoteUrls(new[] { mediaCover });
+                }
+
+                // Talearr: an uploaded cover has no link of its own; apps that read remoteUrl get
+                // the address Talearr serves it at.
+                if (TalearrCoverUpload.IsUpload(remoteUrl))
+                {
+                    mediaCover.RemoteUrl = mediaCover.Url;
                 }
             }
         }
@@ -974,7 +1033,9 @@ namespace NzbDrone.Core.MediaCover
 
             try
             {
-                if (book.Editions == null)
+                // Talearr: a picked cover does not depend on the editions.
+                var chosen = GetChosenBookCover(book.Id);
+                if (chosen == null && book.Editions == null)
                 {
                     // A caller that did not hydrate editions cannot prove which cover
                     // is selected and therefore has no authority to replace or remove it.
@@ -990,7 +1051,9 @@ namespace NzbDrone.Core.MediaCover
 
                 // One persistent cover per book, sourced only from the monitored edition.
                 // Multiple image URLs on that edition are provider fallbacks, not alternate editions.
-                var candidates = MediaCoverRendition.SelectMonitoredBookCovers(book);
+                var candidates = chosen != null
+                    ? new[] { new BookCoverSelection(BookEditionIdentity.GetMonitoredEdition(book), chosen) }
+                    : MediaCoverRendition.SelectMonitoredBookCovers(book);
                 if (candidates.Count == 0)
                 {
                     _logger.Debug("No monitored-edition cover found for book {0} ({1})", book.Title, book.Id);
@@ -1000,7 +1063,9 @@ namespace NzbDrone.Core.MediaCover
 
                 foreach (var candidate in candidates)
                 {
-                    if (!TryGetSafeImageUrl(candidate.Cover.Url, out _, out var unsafeReason))
+                    // Talearr: an uploaded cover is read from disk, not from a link.
+                    string unsafeReason = null;
+                    if (!TalearrCoverUpload.IsUpload(candidate.Cover.Url) && !TryGetSafeImageUrl(candidate.Cover.Url, out _, out unsafeReason))
                     {
                         _logger.Debug("Skipping unsafe monitored-edition cover URL for book {0}: {1} ({2})", book.Title, candidate.Cover.Url, unsafeReason);
                         continue;
@@ -1031,6 +1096,11 @@ namespace NzbDrone.Core.MediaCover
                     }
                 }
 
+                if (chosen != null)
+                {
+                    return;
+                }
+
                 // A provider/CDN failure is not evidence that the selected edition
                 // changed. Keep the last usable cover for the same edition; delete it
                 // only when the sidecar proves it belongs to a different edition.
@@ -1059,11 +1129,20 @@ namespace NzbDrone.Core.MediaCover
                 return true;
             }
 
+            var isChosen = _coverChoices?.GetUrl(book.Id) != null;
             var downloadedOrReused = false;
             if (!selectedUrlAlreadyStored || !hasOriginal)
             {
+                // Talearr: this file is about to hold another image, so no other book may copy it
+                // for the image it held before.
+                foreach (var stale in _bookCoverUrlToPath.Where(kvp => kvp.Value == fileName).ToList())
+                {
+                    _bookCoverUrlToPath.TryRemove(stale);
+                }
+
                 var urlHash = ComputeHash(cover.Url);
-                if (!string.IsNullOrWhiteSpace(urlHash) &&
+                if (!isChosen &&
+                    !string.IsNullOrWhiteSpace(urlHash) &&
                     _bookCoverUrlToPath.TryGetValue(urlHash, out var cachedPath) &&
                     MediaCoverRendition.IsUsable(cachedPath, _diskProvider))
                 {
@@ -1073,7 +1152,7 @@ namespace NzbDrone.Core.MediaCover
                 }
                 else
                 {
-                    DownloadBookCover(book, cover, DateTime.Now);
+                    DownloadBookCover(book, cover, DateTime.Now, isChosen);
                     downloadedOrReused = true;
                 }
             }
@@ -1088,7 +1167,7 @@ namespace NzbDrone.Core.MediaCover
             CleanupOtherBookCoverFiles(book.Id, cover);
 
             var storedHash = ComputeHash(cover.Url);
-            if (!string.IsNullOrWhiteSpace(storedHash))
+            if (!isChosen && !string.IsNullOrWhiteSpace(storedHash))
             {
                 _bookCoverUrlToPath[storedHash] = fileName;
             }
@@ -1289,7 +1368,7 @@ namespace NzbDrone.Core.MediaCover
             return contentHash;
         }
 
-        private void DownloadBookCover(Book book, MediaCover cover, DateTime lastModified)
+        private void DownloadBookCover(Book book, MediaCover cover, DateTime lastModified, bool isChosen)
         {
             var fileName = GetCoverPath(book.Id, MediaCoverEntity.Book, cover.CoverType, cover.Extension, null);
 
@@ -1298,25 +1377,34 @@ namespace NzbDrone.Core.MediaCover
             _diskProvider.EnsureFolder(directory);
 
             _logger.Debug("Downloading {0} for {1} {2}", cover.CoverType, book, cover.Url);
-            var response = GetImageResponse(cover.Url, rangeRequest: false);
 
-            if (response?.ResponseData == null || response.ResponseData.Length == 0)
+            // Talearr: an uploaded cover comes from the upload store.
+            var isUpload = TalearrCoverUpload.IsUpload(cover.Url);
+            var response = isUpload ? null : GetImageResponse(cover.Url, rangeRequest: false);
+            var responseData = isUpload ? _coverUploads?.Read(cover.Url) : response?.ResponseData;
+
+            if (responseData == null || responseData.Length == 0)
             {
                 throw new InvalidDataException($"Cover response from '{cover.Url}' was empty");
             }
 
-            if (response.Headers?.ContentType?.StartsWith("text/", StringComparison.OrdinalIgnoreCase) == true ||
-                response.Headers?.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
+            if (response?.Headers?.ContentType?.StartsWith("text/", StringComparison.OrdinalIgnoreCase) == true ||
+                response?.Headers?.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
             {
                 throw new InvalidDataException($"Cover response from '{cover.Url}' had non-image content type '{response.Headers.ContentType}'");
             }
+
+            // Talearr: a picked cover is stored as a JPEG, so its bytes must be one too.
+            var imageData = isChosen
+                ? TalearrSidecarCoverWriter.MatchExtension(responseData, fileName)
+                : responseData;
 
             var temporaryPath = fileName + ".download-" + Guid.NewGuid().ToString("N");
             try
             {
                 // Write and then replace so an old hardlinked cover from an earlier build
                 // cannot be modified in-place when the monitored edition changes.
-                using (var stream = new MemoryStream(response.ResponseData))
+                using (var stream = new MemoryStream(imageData))
                 {
                     _diskProvider.SaveStream(stream, temporaryPath);
                 }
@@ -1335,7 +1423,7 @@ namespace NzbDrone.Core.MediaCover
             try
             {
                 var urlHash = ComputeHash(cover.Url);
-                if (!string.IsNullOrWhiteSpace(urlHash))
+                if (!isChosen && !string.IsNullOrWhiteSpace(urlHash))
                 {
                     _bookCoverUrlToPath[urlHash] = fileName;
                 }
@@ -1592,8 +1680,8 @@ namespace NzbDrone.Core.MediaCover
 	                    BookTitle = book.Title,
 	                    SelectedEdition = new
 	                    {
-	                        Title = coverChoice.Edition.Title,
-	                        LocalEditionId = coverChoice.Edition.Id,
+	                        Title = coverChoice.Edition?.Title,
+	                        LocalEditionId = coverChoice.Edition?.Id,
 	                        EditionProviderId = BookEditionIdentity.GetTrustedForeignEditionId(coverChoice.Edition),
 	                        IsAudiobook = IsAudiobookEdition(coverChoice.Edition),
 	                        CoverUrl = coverChoice.Cover.Url,

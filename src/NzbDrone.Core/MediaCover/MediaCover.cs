@@ -59,5 +59,11 @@ namespace NzbDrone.Core.MediaCover
             CoverType = coverType;
             Url = url;
         }
+
+        // Talearr: a cover whose file extension does not come from its URL.
+        public static MediaCover WithExtension(MediaCoverTypes coverType, string url, string extension)
+        {
+            return new MediaCover { CoverType = coverType, Extension = extension, Url = url, RemoteUrl = url };
+        }
     }
 }

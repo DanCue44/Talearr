@@ -216,6 +216,34 @@ works; nothing is hidden or removed. See [TALEARR_AUTHOR_PAGE.md](TALEARR_AUTHOR
 Storage: book tag links in the `BookTags` table of `talearr.db` (lost only if that file is
 recreated), one `talearr.metadataprofile.<id>` row per profile in the `Config` table.
 
+## Change cover
+
+**Change Cover** on the book page picks another cover for a book. Pick a cover on the right to
+see it large on the left, then press **Use this cover**. Nothing changes until then.
+
+- **Where the covers come from:** the book's own editions, then Audible and Apple Books for an
+  audiobook, or Apple Books and Open Library for an ebook. The pills above the covers show one
+  source at a time, and the search box looks for something else. An Audible exclusive has the
+  Audible banner on its audiobook cover in both stores, so an audiobook also lists Apple's ebook
+  covers.
+- **Your own image:** **Browse for a file** (or drop an image on the window) uploads a JPEG, PNG
+  or WebP of up to 20 MB. **From a link** takes the address of any public image.
+- The audiobook and the ebook have their own cover. A work with both shows the ebook's cover on
+  its card, unless only the audiobook's cover was picked.
+- A picked cover stays through metadata refreshes and edition changes. **Back to the automatic
+  cover** goes back to the edition's.
+- With cover files on for the root folder, `cover.jpg` next to the book follows the pick, even
+  when it is smaller. A cover file Talearr did not write is left alone.
+- The sources are only asked when the window is open.
+
+API: `GET /api/v1/talearr/cover/{bookId}?term=`, `PUT` with `{ "url": "..." }`,
+`POST .../upload` with the image as the form field `file`, `DELETE`. Books carry
+`talearrCoverChosen: true` while a picked cover shows. For an uploaded cover `remoteUrl` is the
+address Talearr serves it at.
+
+Storage: the `CoverChoices` table of `talearr.db` (book row id and link). Uploaded images are
+files in `TalearrCovers` in the config folder, one per book.
+
 ## Edition lock
 
 **Edit book > Lock edition** (off by default) keeps the edition picked in the same dialog. It

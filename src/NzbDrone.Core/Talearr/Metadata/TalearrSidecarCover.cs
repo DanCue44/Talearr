@@ -147,6 +147,12 @@ namespace NzbDrone.Core.Talearr.Metadata
             return candidates;
         }
 
+        // Only the cover the user picked, so nothing larger wins over it.
+        public static List<TalearrCoverCandidate> ChosenCandidates(string url)
+        {
+            return new List<TalearrCoverCandidate> { new TalearrCoverCandidate(url, TalearrCoverSource.Edition, false, url) };
+        }
+
         public static bool IsSameRecording(Edition edition, Edition other, bool isEbook)
         {
             if (isEbook)

@@ -272,6 +272,9 @@ namespace Chaptarr.Api.V1.Books
         {
             foreach (var bookResource in books)
             {
+                // Talearr: a picked cover also shows on a book with no cover of its own.
+                bookResource.Images ??= new List<NzbDrone.Core.MediaCover.MediaCover>();
+                bookResource.TalearrCoverChosen = _coverMapper.HasChosenBookCover(bookResource.Id);
                 _coverMapper.ConvertToLocalUrls(bookResource.Id, MediaCoverEntity.Book, bookResource.Images);
             }
         }

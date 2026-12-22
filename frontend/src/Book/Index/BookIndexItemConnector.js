@@ -71,9 +71,11 @@ function mergeServerGroupFields(book) {
 
 function mergeGroupFields(book, rows) {
   const sum = (key) => rows.reduce((total, row) => total + (row.statistics?.[key] || 0), 0);
-  // Talearr: combined cards show the ebook's cover when the work has one
+  // Talearr: combined cards show the ebook's cover when the work has one, unless only the
+  // audiobook's cover was picked by the user
   const ebook = rows.find((row) => row.mediaType === 'ebook' && row.images?.length);
-  const cover = ebook ? { images: ebook.images, remoteCover: ebook.remoteCover } : {};
+  const source = ebook?.talearrCoverChosen ? ebook : rows.find((row) => row.talearrCoverChosen) || ebook;
+  const cover = source ? { images: source.images, remoteCover: source.remoteCover } : {};
 
   return {
     ...cover,
