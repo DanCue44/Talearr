@@ -281,31 +281,41 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Pushes the smoke-tested image under each tag. A tag that already
-      # existed on this host (for example an image a container runs from) is
-      # pointed back at its previous image right after the push, so the job
-      # never changes what local containers would start from.
+      # Pushes the smoke-tested image under each tag. Nothing is tagged on this
+      # host, so the job never changes what local containers would start from.
       - name: Push
         shell: bash
         env:
           TAGS: ${{ steps.docker.outputs.tags }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # skopeo 1.25.1, pinned by digest.
+          SKOPEO_IMAGE: quay.io/skopeo/stable@sha256:b52de301af8d3238e8de9d21dabf1d7e45181e2d8145c2fc8b036262de7be432
         run: |
           set -euo pipefail
+          # The image goes up with skopeo, straight from the local Docker image store.
+          # This host's "docker push" failed its first try with "unknown blob" on fresh
+          # layers in 6 of 7 runs (2026-12-22); skopeo sent the same kind of image cleanly
+          # in 3 of 3. The first tag is uploaded; the others are copied inside the registry.
+          skopeo() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -e GH_ACTOR -e GH_TOKEN --entrypoint sh "$SKOPEO_IMAGE" -c \
+              'creds="$GH_ACTOR:$GH_TOKEN"; src="$1"; dst="$2"; case "$src" in docker://*) skopeo copy --src-creds "$creds" --dest-creds "$creds" "$src" "$dst" ;; *) skopeo copy --dest-creds "$creds" "$src" "$dst" ;; esac' \
+              sh "$1" "$2"
+          }
+          first=""
           while IFS= read -r tag; do
             [[ -z "$tag" ]] && continue
-            prev="$(docker image inspect -f '{{.Id}}' "$tag" 2>/dev/null || true)"
-            docker tag "$CI_KEY:smoke" "$tag"
-            # GHCR sometimes answers "unknown blob" partway through an upload. Layers that
-            # got through stay there, so a retry only sends what is missing.
+            if [[ -z "$first" ]]; then src="docker-daemon:$CI_KEY:smoke"; else src="docker://$first"; fi
             push_ok=false
             for attempt in 1 2 3 4; do
-              if docker push "$tag"; then push_ok=true; break; fi
+              if skopeo "$src" "docker://$tag"; then push_ok=true; break; fi
               if [[ $attempt == 4 ]]; then break; fi
-              echo "::warning::docker push $tag attempt $attempt failed, retrying in $((attempt * 20))s"
+              echo "::warning::upload of $tag attempt $attempt failed, retrying in $((attempt * 20))s"
               sleep $((attempt * 20))
             done
-            if [[ -n "$prev" ]]; then docker tag "$prev" "$tag"; else docker rmi "$tag" >/dev/null; fi
             [[ "$push_ok" == true ]] || exit 1
+            if [[ -z "$first" ]]; then first="$tag"; fi
           done <<< "$TAGS"
 
       - name: Summary
