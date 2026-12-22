@@ -20,14 +20,18 @@
     color: var(--textColor);
   }
 
+  /* Talearr: a disabled button is the toolbar's own color, dimmed. The theme's grey
+     went muddy on the colored bar. */
   &.isDisabled {
     background-color: transparent;
-    color: var(--disabledColor);
+    color: var(--toolbarLabelColor);
+    opacity: 0.45;
   }
 }
 
 .isDisabled {
-  color: var(--disabledColor);
+  color: var(--toolbarLabelColor);
+  opacity: 0.45;
 }
 
 .labelContainer {
