@@ -51,6 +51,10 @@ RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
 # Copy UI output to final app directory
 RUN mkdir -p /app/UI && cp -r _output/UI/* /app/UI/
 
+# Set app permissions here: a chmod after the copy into the runtime stage
+# would store every file a second time
+RUN chmod -R 755 /app
+
 ###### runtime stage ######
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -103,9 +107,6 @@ RUN chmod +x /entrypoint.sh
 
 WORKDIR /app
 COPY --from=build /app .
-
-# Set app permissions at build time
-RUN chmod -R 755 /app
 
 EXPOSE 8789
 ENTRYPOINT ["/entrypoint.sh"]
