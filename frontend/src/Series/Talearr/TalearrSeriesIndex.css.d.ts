@@ -2,10 +2,12 @@
 // Please do not change this file!
 interface CssExports {
   'check': string;
+  'contentBody': string;
   'filter': string;
   'intro': string;
   'lastResult': string;
   'monitoring': string;
+  'pageContentBodyWrapper': string;
 }
 export const cssExports: CssExports;
 export default cssExports;

@@ -7,7 +7,10 @@ it, now and whenever a new book appears, as audiobooks, ebooks or both.
 
 - **Library > Series** lists every series in the library (Chaptarr keeps one series row per
   media type; Talearr shows them as one), with how many books it has, how many are downloaded
-  per format, and what Talearr monitors. "Monitored series only" narrows the list.
+  per format, and what Talearr monitors. "Monitored series only" narrows the list. Click a
+  column heading to sort by it (click again to reverse); the choice is remembered in the
+  browser. In title order a bar of letters on the right jumps to the first series under a
+  letter, with a leading "The", "A" or "An" left out.
 - **The series page** (`/talearr/series/<id>`, either media type's series id works) shows the
   books in order (1, 2, 2.5, 3; box sets by their range), each with its audiobook and ebook
   status (Downloaded, Missing, Not monitored, Author paused, Not in library), links to the book
@@ -63,7 +66,12 @@ Each monitored series is one row in the existing `Config` table, key
 `talearr.series.monitor.<series key>`, holding JSON: the formats, Search when books are added,
 Include novellas and extras, when it was added and last applied, the last result, and which
 books the rule has already acted on per format. The series key is the provider series id
-(`gr:61743`), else the base series id, else the title. Nothing in `chaptarr.db`'s schema
+(`gr:61743`), else the base series id, else the title. The two rows of a series do not always
+carry the same ids (the audiobook row can have a Goodreads and a Hardcover id while the ebook
+row has only the Hardcover one), so rows that share any id are one series, known by the best
+of them (Goodreads, then Hardcover, Open Library, base id). A rule stored under another of the
+series' ids still belongs to it, and two rules for one series are merged the next time either
+is applied or changed. Nothing in `chaptarr.db`'s schema
 changes, there are no migrations and `config.xml` is untouched. The rows are user choices, so
 they are not in the rebuildable `talearr.db`.
 

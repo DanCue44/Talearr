@@ -1,3 +1,13 @@
+.pageContentBodyWrapper {
+  display: flex;
+  flex: 1 0 1px;
+  overflow: hidden;
+}
+
+.contentBody {
+  composes: contentBody from '~Components/Page/PageContentBody.css';
+}
+
 .intro {
   margin-bottom: 15px;
   max-width: 900px;
@@ -27,4 +37,14 @@
   display: flex;
   flex: 0 0 auto;
   user-select: none;
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .pageContentBodyWrapper {
+    flex-basis: auto;
+  }
+
+  .contentBody {
+    flex-basis: 1px;
+  }
 }
