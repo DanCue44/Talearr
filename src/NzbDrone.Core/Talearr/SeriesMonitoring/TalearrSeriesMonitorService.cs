@@ -84,23 +84,154 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
         // ebook row per series): the provider series id, else the base series id, else the title.
         public static string KeyOf(Series series)
         {
+            return series == null ? null : KeysOf(series)[0];
+        }
+
+        // Every identity a row answers to, best first. The two rows of a series do not always carry
+        // the same ids (the audiobook row has a Goodreads and a Hardcover id, the ebook row only
+        // the Hardcover one), so rows that share any of them are one series (GroupRows).
+        public static List<string> KeysOf(Series series)
+        {
+            var keys = new List<string>();
             if (series == null)
             {
-                return null;
+                return keys;
             }
 
-            var key = Prefixed("gr", series.GoodreadsSeriesId) ??
-                      Prefixed("hc", series.HardcoverSeriesId) ??
-                      Prefixed("ol", series.OpenLibrarySeriesId) ??
-                      Prefixed("base", series.BaseSeriesId);
-
-            if (key != null)
+            var ids = new[]
             {
-                return key;
+                Prefixed("gr", series.GoodreadsSeriesId),
+                Prefixed("hc", series.HardcoverSeriesId),
+                Prefixed("ol", series.OpenLibrarySeriesId),
+                Prefixed("base", series.BaseSeriesId)
+            };
+
+            foreach (var id in ids)
+            {
+                if (id != null && !keys.Contains(id, StringComparer.OrdinalIgnoreCase))
+                {
+                    keys.Add(id);
+                }
             }
 
-            var title = Regex.Replace((series.Title ?? string.Empty).ToLowerInvariant(), @"[^\p{L}\p{N}]+", "-").Trim('-');
-            return title.Length == 0 ? "id:" + series.Id.ToString(CultureInfo.InvariantCulture) : "title:" + title;
+            if (keys.Count == 0)
+            {
+                var title = Regex.Replace((series.Title ?? string.Empty).ToLowerInvariant(), @"[^\p{L}\p{N}]+", "-").Trim('-');
+                keys.Add(title.Length == 0 ? "id:" + series.Id.ToString(CultureInfo.InvariantCulture) : "title:" + title);
+            }
+
+            return keys;
+        }
+
+        // The rows of every series: rows that share an id are one series, also through a third row.
+        // A series is known by the best of its ids (Key); a rule stored under another of them
+        // (Keys) still belongs to it.
+        public static List<TalearrSeriesGroup> GroupRows(IEnumerable<Series> all)
+        {
+            var byKey = new Dictionary<string, TalearrSeriesGroup>(StringComparer.OrdinalIgnoreCase);
+            var groups = new List<TalearrSeriesGroup>();
+
+            foreach (var row in (all ?? Enumerable.Empty<Series>()).Where(s => s != null && !s.IsNarratorVariant).OrderBy(s => s.Id))
+            {
+                var keys = KeysOf(row);
+                TalearrSeriesGroup group = null;
+
+                foreach (var key in keys)
+                {
+                    if (!byKey.TryGetValue(key, out var found) || found == group)
+                    {
+                        continue;
+                    }
+
+                    if (group == null)
+                    {
+                        group = found;
+                        continue;
+                    }
+
+                    // This row ties two groups together.
+                    group.Rows.AddRange(found.Rows);
+                    foreach (var moved in found.Keys)
+                    {
+                        group.Keys.Add(moved);
+                        byKey[moved] = group;
+                    }
+
+                    groups.Remove(found);
+                }
+
+                if (group == null)
+                {
+                    group = new TalearrSeriesGroup();
+                    groups.Add(group);
+                }
+
+                group.Rows.Add(row);
+                foreach (var key in keys.Where(k => !byKey.ContainsKey(k)))
+                {
+                    byKey[key] = group;
+                    group.Keys.Add(key);
+                }
+            }
+
+            foreach (var group in groups)
+            {
+                group.Keys = group.Keys.OrderBy(KeyRank).ThenBy(k => k, StringComparer.Ordinal).ToList();
+                group.Key = group.Keys[0];
+                group.Rows = group.Rows.OrderBy(r => r.MediaType).ThenBy(r => r.Id).ToList();
+            }
+
+            return groups;
+        }
+
+        private static int KeyRank(string key)
+        {
+            var prefix = key.Substring(0, Math.Max(0, key.IndexOf(':')));
+            return prefix switch
+            {
+                "gr" => 0,
+                "hc" => 1,
+                "ol" => 2,
+                "title" => 4,
+                "id" => 5,
+                _ => 3
+            };
+        }
+
+        // Two rules for one series (set while its rows were listed as two series) act as one:
+        // every format either wants, and everything either has already done.
+        public static TalearrSeriesRule MergeRules(IReadOnlyList<TalearrSeriesRule> rules)
+        {
+            var first = rules[0];
+            var merged = new TalearrSeriesRule
+            {
+                SeriesKey = first.SeriesKey,
+                Title = rules.Select(r => r.Title).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)),
+                Audiobook = rules.Any(r => r.Audiobook),
+                Ebook = rules.Any(r => r.Ebook),
+                SearchOnAdd = rules.Any(r => r.SearchOnAdd),
+                IncludeExtras = rules.Any(r => r.IncludeExtras),
+                AddedAt = rules.Min(r => r.AddedAt),
+                LastAppliedAt = rules.Max(r => r.LastAppliedAt),
+                LastResult = rules.OrderByDescending(r => r.LastAppliedAt ?? DateTime.MinValue).Select(r => r.LastResult).FirstOrDefault()
+            };
+
+            foreach (var format in TalearrSeriesFormats.All)
+            {
+                var handled = rules.Where(r => r.Wants(format)).SelectMany(r => r.Handled.TryGetValue(format, out var list) ? list : new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (handled.Any())
+                {
+                    merged.Handled[format] = handled;
+                }
+
+                var pending = rules.Where(r => r.Wants(format)).SelectMany(r => r.PendingSearch.TryGetValue(format, out var list) ? list : new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (pending.Any())
+                {
+                    merged.PendingSearch[format] = pending;
+                }
+            }
+
+            return merged;
         }
 
         public static decimal? SortPositionOf(string position)
@@ -137,20 +268,20 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
         public List<TalearrSeriesSummary> GetSeries(bool monitoredOnly = false)
         {
             var rules = _store.All().ToDictionary(r => r.SeriesKey, StringComparer.OrdinalIgnoreCase);
-            var groups = Groups(_seriesService.GetAllSeries());
+            var groups = GroupRows(_seriesService.GetAllSeries());
 
             var result = new List<TalearrSeriesSummary>();
             var authorBooks = new Dictionary<int, List<Book>>();
             foreach (var group in groups)
             {
-                rules.TryGetValue(group.Key, out var rule);
+                var rule = RuleOf(group, key => rules.TryGetValue(key, out var stored) ? stored : null);
                 if (monitoredOnly && rule == null)
                 {
                     continue;
                 }
 
-                var entries = VisibleEntries(BuildEntries(group.ToList(), rule, includeFiles: true, authorBooks));
-                result.Add(Summarize(group.Key, group.ToList(), entries, rule));
+                var entries = VisibleEntries(BuildEntries(group.Rows, rule, includeFiles: true, authorBooks));
+                result.Add(Summarize(group.Key, group.Rows, entries, rule));
             }
 
             return result.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList();
@@ -158,19 +289,19 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
 
         public TalearrSeriesDetail GetDetail(int seriesId)
         {
-            var rows = RowsFor(seriesId);
-            if (rows == null)
+            var group = GroupFor(seriesId);
+            if (group == null)
             {
                 return null;
             }
 
-            var key = KeyOf(rows.First());
-            var rule = _store.Get(key);
+            var rows = group.Rows;
+            var rule = RuleOf(group, _store.Get);
             var entries = VisibleEntries(BuildEntries(rows, rule, includeFiles: true));
 
             return new TalearrSeriesDetail
             {
-                Series = Summarize(key, rows, entries, rule),
+                Series = Summarize(group.Key, rows, entries, rule),
                 Description = rows.Select(r => r.Description).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d)),
                 AllowBundles = TalearrGrabPolicyService.Resolve(_grabPolicyService).AllowBundles,
                 Entries = entries
@@ -179,31 +310,31 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
 
         public TalearrSeriesDetail SetRule(int seriesId, TalearrSeriesRuleRequest request)
         {
-            var rows = RowsFor(seriesId);
-            if (rows == null)
+            var group = GroupFor(seriesId);
+            if (group == null)
             {
                 return null;
             }
 
             request ??= new TalearrSeriesRuleRequest();
-            var key = KeyOf(rows.First());
+            var rows = group.Rows;
 
             lock (_applyLock)
             {
-                var rule = _store.Get(key);
+                var rule = StoredRuleOf(group);
 
                 if (!request.Audiobook && !request.Ebook)
                 {
                     if (rule != null)
                     {
-                        _store.Remove(key);
+                        _store.Remove(rule.SeriesKey);
                         _logger.Info("Talearr: stopped monitoring series '{0}'. Books keep their current monitoring.", rule.Title);
                     }
 
                     return GetDetail(seriesId);
                 }
 
-                rule ??= new TalearrSeriesRule { SeriesKey = key, AddedAt = DateTime.UtcNow };
+                rule ??= new TalearrSeriesRule { SeriesKey = group.Key, AddedAt = DateTime.UtcNow };
                 rule.Title = TitleOf(rows);
 
                 foreach (var format in TalearrSeriesFormats.All)
@@ -234,16 +365,16 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
 
         public TalearrSeriesApplyResult Apply(int seriesId)
         {
-            var rows = RowsFor(seriesId);
-            if (rows == null)
+            var group = GroupFor(seriesId);
+            if (group == null)
             {
                 return null;
             }
 
             lock (_applyLock)
             {
-                var rule = _store.Get(KeyOf(rows.First()));
-                return rule == null ? null : ApplyRule(rule, rows);
+                var rule = StoredRuleOf(group);
+                return rule == null ? null : ApplyRule(rule, group.Rows);
             }
         }
 
@@ -252,12 +383,13 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
         // the author is monitored, and "monitor new items" is left as it is.
         public TalearrSeriesDetail EnableAuthors(int seriesId, string format)
         {
-            var rows = RowsFor(seriesId);
-            if (rows == null)
+            var group = GroupFor(seriesId);
+            if (group == null)
             {
                 return null;
             }
 
+            var rows = group.Rows;
             var isAudiobook = string.Equals(format, TalearrSeriesFormats.Audiobook, StringComparison.OrdinalIgnoreCase);
             if (!isAudiobook && !string.Equals(format, TalearrSeriesFormats.Ebook, StringComparison.OrdinalIgnoreCase))
             {
@@ -268,7 +400,7 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
 
             lock (_applyLock)
             {
-                var rule = _store.Get(KeyOf(rows.First()));
+                var rule = StoredRuleOf(group);
                 var entries = BuildEntries(rows, rule, includeFiles: false);
                 var authorIds = entries
                     .Where(e => e.SkipReason == null)
@@ -305,28 +437,40 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                 return new List<TalearrSeriesApplyResult>();
             }
 
-            var groups = Groups(_seriesService.GetAllSeries()).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+            var groups = new Dictionary<string, TalearrSeriesGroup>(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in GroupRows(_seriesService.GetAllSeries()))
+            {
+                foreach (var key in group.Keys)
+                {
+                    groups[key] = group;
+                }
+            }
+
             var results = new List<TalearrSeriesApplyResult>();
+            var done = new HashSet<TalearrSeriesGroup>();
 
             lock (_applyLock)
             {
                 foreach (var stored in rules)
                 {
-                    if (!groups.TryGetValue(stored.SeriesKey, out var rows))
+                    // A series with two rules is applied once, as one rule.
+                    if (!groups.TryGetValue(stored.SeriesKey, out var group) || done.Contains(group))
                     {
                         continue;
                     }
 
-                    if (authorId.HasValue && !TouchesAuthor(rows, authorId.Value))
+                    if (authorId.HasValue && !TouchesAuthor(group.Rows, authorId.Value))
                     {
                         continue;
                     }
+
+                    done.Add(group);
 
                     try
                     {
                         // Re-read under the lock: the rule may have changed since All().
-                        var rule = _store.Get(stored.SeriesKey) ?? stored;
-                        results.Add(ApplyRule(rule, rows));
+                        var rule = StoredRuleOf(group) ?? stored;
+                        results.Add(ApplyRule(rule, group.Rows));
                     }
                     catch (Exception ex)
                     {
@@ -741,7 +885,8 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
             return string.IsNullOrWhiteSpace(book.BaseBookId) ? "id:" + book.Id.ToString(CultureInfo.InvariantCulture) : book.BaseBookId.Trim();
         }
 
-        private List<Series> RowsFor(int seriesId)
+        // The series a row belongs to, with all its rows.
+        private TalearrSeriesGroup GroupFor(int seriesId)
         {
             Series series;
             try
@@ -758,24 +903,49 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                 return null;
             }
 
-            var key = KeyOf(series);
-            var rows = (_seriesService.GetAllSeries() ?? new List<Series>())
-                .Where(s => !s.IsNarratorVariant && string.Equals(KeyOf(s), key, StringComparison.OrdinalIgnoreCase))
-                .ToList();
+            var groups = GroupRows(_seriesService.GetAllSeries());
+            var keys = KeysOf(series);
+            var group = groups.FirstOrDefault(g => g.Rows.Any(r => r.Id == series.Id)) ??
+                        groups.FirstOrDefault(g => g.Keys.Intersect(keys, StringComparer.OrdinalIgnoreCase).Any());
 
-            if (!rows.Any(r => r.Id == series.Id))
+            if (group == null)
             {
-                rows.Add(series);
+                return new TalearrSeriesGroup { Key = keys[0], Keys = keys, Rows = new List<Series> { series } };
             }
 
-            return rows.OrderBy(r => r.MediaType).ThenBy(r => r.Id).ToList();
+            if (!group.Rows.Any(r => r.Id == series.Id))
+            {
+                group.Rows = group.Rows.Append(series).OrderBy(r => r.MediaType).ThenBy(r => r.Id).ToList();
+            }
+
+            return group;
         }
 
-        private static IEnumerable<IGrouping<string, Series>> Groups(IEnumerable<Series> all)
+        // The rule of a series, whichever of its ids it is stored under.
+        private static TalearrSeriesRule RuleOf(TalearrSeriesGroup group, Func<string, TalearrSeriesRule> get)
         {
-            return (all ?? Enumerable.Empty<Series>())
-                .Where(s => s != null && !s.IsNarratorVariant)
-                .GroupBy(KeyOf, StringComparer.OrdinalIgnoreCase);
+            var found = group.Keys.Select(get).Where(r => r != null).ToList();
+            return found.Count > 1 ? MergeRules(found) : found.FirstOrDefault();
+        }
+
+        // The same, for a change (call under the lock): two rules become one stored rule.
+        private TalearrSeriesRule StoredRuleOf(TalearrSeriesGroup group)
+        {
+            var found = group.Keys.Select(_store.Get).Where(r => r != null).ToList();
+            if (found.Count <= 1)
+            {
+                return found.FirstOrDefault();
+            }
+
+            var merged = MergeRules(found);
+            _store.Save(merged);
+            foreach (var extra in found.Skip(1))
+            {
+                _store.Remove(extra.SeriesKey);
+            }
+
+            _logger.Info("Talearr: series '{0}' had {1} monitoring rules, now one.", merged.Title, found.Count);
+            return merged;
         }
 
         private bool TouchesAuthor(List<Series> rows, int authorId)
@@ -795,8 +965,10 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                 Title = TitleOf(rows),
                 Authors = entries.Select(e => e.AuthorName).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                 BookCount = entries.Count(e => e.SkipReason == null),
-                AudiobookFiles = entries.Count(e => e.Audiobook?.HasFiles == true),
-                EbookFiles = entries.Count(e => e.Ebook?.HasFiles == true),
+
+                // Of the books counted above, so the list never reads "4 / 3".
+                AudiobookFiles = entries.Count(e => e.SkipReason == null && e.Audiobook?.HasFiles == true),
+                EbookFiles = entries.Count(e => e.SkipReason == null && e.Ebook?.HasFiles == true),
                 Rule = rule
             };
         }

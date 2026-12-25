@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using NzbDrone.Core.Books;
 using NzbDrone.Core.Messaging.Commands;
 
 namespace NzbDrone.Core.Talearr.SeriesMonitoring
@@ -45,6 +46,15 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
         {
             return string.Equals(format, TalearrSeriesFormats.Audiobook, StringComparison.OrdinalIgnoreCase) ? Audiobook : Ebook;
         }
+    }
+
+    // The rows of one series (an audiobook and an ebook row, sometimes more), the id the series
+    // is known by and every id its rows carry.
+    public sealed class TalearrSeriesGroup
+    {
+        public string Key { get; set; }
+        public List<string> Keys { get; set; } = new List<string>();
+        public List<Series> Rows { get; set; } = new List<Series>();
     }
 
     public sealed class TalearrSeriesRuleRequest

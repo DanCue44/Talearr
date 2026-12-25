@@ -361,5 +361,156 @@ namespace Chaptarr.Core.Test.Talearr.SeriesMonitoring
             Assert.That(TalearrSeriesMonitorService.SortPositionOf("2.5"), Is.EqualTo(2.5m));
             Assert.That(TalearrSeriesMonitorService.SortPositionOf("Book 10"), Is.EqualTo(10m));
         }
+
+        // Arc of a Scythe as it is in the live library: the audiobook row has a Goodreads and a
+        // Hardcover id, the ebook row only the Hardcover one.
+        private const int ScytheAudio = 233;
+        private const int ScytheEbook = 234;
+
+        private Series ScytheAudioRow() => new Series { Id = ScytheAudio, Title = "Arc of a Scythe", GoodreadsSeriesId = "gr:188984", HardcoverSeriesId = "hc:5557", MediaType = BookMediaType.Audiobook };
+
+        private Series ScytheEbookRow() => new Series { Id = ScytheEbook, Title = "Arc of a Scythe", HardcoverSeriesId = "hc:5557", MediaType = BookMediaType.Ebook };
+
+        private void AddScytheBooks()
+        {
+            _authors[9] = new Author { Id = 9, Name = "Neal Shusterman", AudiobookMonitored = true, EbookMonitored = true };
+
+            var works = new[] { ("hc:308655", "Scythe", "1", 8557, 8558), ("hc:428947", "Thunderhead", "2", 8559, 8560), ("hc:428944", "The Toll", "3", 8561, 8562) };
+            foreach (var (baseId, title, position, audioId, ebookId) in works)
+            {
+                _books[audioId] = new Book { Id = audioId, AuthorId = 9, Title = title, BaseBookId = baseId, MediaType = BookMediaType.Audiobook, TitleSlug = "a-" + audioId };
+                _books[ebookId] = new Book { Id = ebookId, AuthorId = 9, Title = title, BaseBookId = baseId, MediaType = BookMediaType.Ebook, TitleSlug = "e-" + ebookId };
+                _links.Add(new SeriesBookLink { SeriesId = ScytheAudio, BookId = audioId, Position = position, IsPrimary = true });
+                _links.Add(new SeriesBookLink { SeriesId = ScytheEbook, BookId = ebookId, Position = position, IsPrimary = true });
+            }
+        }
+
+        [Test]
+        public void rows_that_share_one_id_are_one_series()
+        {
+            AddScytheBooks();
+            _series[ScytheAudio] = ScytheAudioRow();
+            _series[ScytheEbook] = ScytheEbookRow();
+
+            var all = _service.GetSeries();
+
+            Assert.That(all.Select(s => s.Title), Is.EqualTo(new[] { "Arc of a Scythe", "The Firm", "Theodore Boone" }), "listed once, not once per row");
+            var scythe = all.First();
+            Assert.That(scythe.SeriesKey, Is.EqualTo("gr:188984"));
+            Assert.That(scythe.SeriesIds, Is.EquivalentTo(new[] { ScytheAudio, ScytheEbook }));
+            Assert.That(scythe.BookCount, Is.EqualTo(3));
+
+            foreach (var id in new[] { ScytheAudio, ScytheEbook })
+            {
+                var detail = _service.GetDetail(id);
+                Assert.That(detail.Series.SeriesKey, Is.EqualTo("gr:188984"));
+                Assert.That(detail.Entries.Select(e => e.Audiobook?.BookId), Is.EqualTo(new int?[] { 8557, 8559, 8561 }));
+                Assert.That(detail.Entries.Select(e => e.Ebook?.BookId), Is.EqualTo(new int?[] { 8558, 8560, 8562 }));
+            }
+        }
+
+        [Test]
+        public void monitoring_from_either_row_covers_both_formats()
+        {
+            AddScytheBooks();
+            _series[ScytheAudio] = ScytheAudioRow();
+            _series[ScytheEbook] = ScytheEbookRow();
+
+            _service.SetRule(ScytheEbook, new TalearrSeriesRuleRequest { Audiobook = true, Ebook = true });
+
+            Assert.That(new[] { 8557, 8559, 8561 }.All(id => _books[id].AudiobookMonitored), Is.True);
+            Assert.That(new[] { 8558, 8560, 8562 }.All(id => _books[id].EbookMonitored), Is.True);
+            Assert.That(_config.Keys, Is.EquivalentTo(new[] { "talearr.series.monitor.gr:188984" }));
+            Assert.That(_service.GetDetail(ScytheAudio).Series.Rule, Is.Not.Null);
+            Assert.That(_service.GetSeries(monitoredOnly: true).Select(s => s.Title), Is.EqualTo(new[] { "Arc of a Scythe" }));
+        }
+
+        [Test]
+        public void a_rule_stored_under_the_other_id_still_belongs_to_the_series()
+        {
+            AddScytheBooks();
+
+            // Set while only the ebook row was there: stored under the Hardcover id.
+            _series[ScytheEbook] = ScytheEbookRow();
+            _service.SetRule(ScytheEbook, new TalearrSeriesRuleRequest { Ebook = true });
+            Assert.That(_config.Keys, Is.EquivalentTo(new[] { "talearr.series.monitor.hc:5557" }));
+
+            _series[ScytheAudio] = ScytheAudioRow();
+            _pushed.Clear();
+
+            var detail = _service.GetDetail(ScytheAudio);
+            Assert.That(detail.Series.SeriesKey, Is.EqualTo("gr:188984"));
+            Assert.That(detail.Series.Rule.Ebook, Is.True);
+            Assert.That(detail.Series.Rule.Audiobook, Is.False);
+
+            _service.Execute(new ApplySeriesMonitoringCommand());
+            Assert.That(Searched(), Is.Empty, "the ebooks were handled already and audiobooks were not asked for");
+
+            _service.SetRule(ScytheAudio, new TalearrSeriesRuleRequest { Audiobook = true, Ebook = true });
+            Assert.That(_config.Keys, Is.EquivalentTo(new[] { "talearr.series.monitor.hc:5557" }), "the rule stays where it is");
+            Assert.That(new[] { 8557, 8559, 8561 }.All(id => _books[id].AudiobookMonitored), Is.True);
+            Assert.That(Searched(), Is.EquivalentTo(new[] { 8557, 8559, 8561 }));
+
+            _service.SetRule(ScytheEbook, new TalearrSeriesRuleRequest());
+            Assert.That(_config, Is.Empty);
+        }
+
+        [Test]
+        public void two_rules_for_one_series_become_one()
+        {
+            AddScytheBooks();
+
+            // One rule per row, as the series page made them while it listed the rows apart.
+            _series[ScytheEbook] = ScytheEbookRow();
+            _service.SetRule(ScytheEbook, new TalearrSeriesRuleRequest { Ebook = true });
+            _series.Remove(ScytheEbook);
+
+            _series[ScytheAudio] = new Series { Id = ScytheAudio, Title = "Arc of a Scythe", GoodreadsSeriesId = "gr:188984", MediaType = BookMediaType.Audiobook };
+            _service.SetRule(ScytheAudio, new TalearrSeriesRuleRequest { Audiobook = true });
+            Assert.That(_config.Keys, Is.EquivalentTo(new[] { "talearr.series.monitor.hc:5557", "talearr.series.monitor.gr:188984" }));
+
+            _series[ScytheAudio] = ScytheAudioRow();
+            _series[ScytheEbook] = ScytheEbookRow();
+            _books[8557].AudiobookMonitored = false;
+            _books[8558].EbookMonitored = false;
+            _pushed.Clear();
+
+            var listed = _service.GetSeries(monitoredOnly: true).Single();
+            Assert.That(listed.Rule.Audiobook && listed.Rule.Ebook, Is.True);
+            Assert.That(_config.Count, Is.EqualTo(2), "reading changes nothing");
+
+            var results = _service.ApplyAll();
+
+            Assert.That(results.Count, Is.EqualTo(1), "applied once");
+            Assert.That(_config.Keys, Is.EquivalentTo(new[] { "talearr.series.monitor.gr:188984" }));
+            Assert.That(_books[8557].AudiobookMonitored, Is.False, "a book unmonitored after either rule handled it stays unmonitored");
+            Assert.That(_books[8558].EbookMonitored, Is.False);
+            Assert.That(Searched(), Is.Empty);
+
+            var rule = _service.GetDetail(ScytheEbook).Series.Rule;
+            Assert.That(rule.Audiobook && rule.Ebook, Is.True);
+        }
+
+        [Test]
+        public void rows_are_grouped_by_any_shared_id()
+        {
+            var groups = TalearrSeriesMonitorService.GroupRows(new[]
+            {
+                new Series { Id = 1, Title = "A", GoodreadsSeriesId = "gr:1" },
+                new Series { Id = 2, Title = "A", HardcoverSeriesId = "hc:2" },
+                new Series { Id = 3, Title = "A", GoodreadsSeriesId = "gr:1", HardcoverSeriesId = "hc:2" },
+                new Series { Id = 4, Title = "Red Rising", HardcoverSeriesId = "hc:274673" },
+                new Series { Id = 5, Title = "Red Rising Saga", GoodreadsSeriesId = "gr:117100", HardcoverSeriesId = "hc:1033" },
+                new Series { Id = 6, Title = "No Ids", MediaType = BookMediaType.Audiobook },
+                new Series { Id = 7, Title = "no ids", MediaType = BookMediaType.Ebook },
+                new Series { Id = 8, Title = "A", GoodreadsSeriesId = "gr:1", Narrator = "Someone" }
+            });
+
+            Assert.That(groups.Select(g => string.Join(",", g.Rows.Select(r => r.Id).OrderBy(id => id))), Is.EquivalentTo(new[] { "1,2,3", "4", "5", "6,7" }));
+            var tied = groups.Single(g => g.Rows.Count == 3);
+            Assert.That(tied.Key, Is.EqualTo("gr:1"));
+            Assert.That(tied.Keys, Is.EqualTo(new[] { "gr:1", "hc:2" }));
+            Assert.That(groups.Single(g => g.Rows.Count == 2).Key, Is.EqualTo("title:no-ids"));
+        }
     }
 }
