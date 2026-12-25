@@ -2,6 +2,15 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.94 - 2026-12-25
+
+### Added
+- Sort the Series page by any column: click a heading, and click it again to reverse the order. In title order a bar of letters on the right jumps to a letter, as on the Authors page (#35).
+
+### Fixed
+- A series is no longer listed twice on the Series page, once for its audiobooks and once for its ebooks. This happened when the two sides carried different ids. Monitoring such a series now covers both formats (#35).
+- The audiobook and ebook counts on the Series page count the same books as the Books column.
+
 ## 0.18.93 - 2026-12-22
 
 ### Added
