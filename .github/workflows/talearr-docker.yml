@@ -289,8 +289,10 @@ jobs:
           TAGS: ${{ steps.docker.outputs.tags }}
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # skopeo 1.25.1, pinned by digest.
-          SKOPEO_IMAGE: quay.io/skopeo/stable@sha256:b52de301af8d3238e8de9d21dabf1d7e45181e2d8145c2fc8b036262de7be432
+          # skopeo 1.25.1, pinned by digest. It must be the digest of an "-immutable" tag:
+          # the plain tags are rebuilt every day and the registry drops the old digest
+          # within days, which then fails the push with "manifest unknown".
+          SKOPEO_IMAGE: quay.io/skopeo/stable:v1.25.1-immutable@sha256:497c4983a5dd1bfb85d953edabb534f6d34ddee7db19871d45a3f8eff0173281
         run: |
           set -euo pipefail
           # The image goes up with skopeo, straight from the local Docker image store.
