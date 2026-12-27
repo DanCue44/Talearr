@@ -2,6 +2,15 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.97 - 2026-12-27
+
+### Changed
+- Author sorts in the poster view of the Books page go by last name, like the other views.
+
+### Fixed
+- A book by two authors no longer shows as missing on the Series page, and is no longer searched for again, when its file is under the other author.
+- Every sort of the Books page works in the poster view, and sorting by Monitored/Status works in every view.
+
 ## 0.18.96 - 2026-12-27
 
 ### Added
