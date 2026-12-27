@@ -66,7 +66,8 @@
     border-top-right-radius: 0;
     background-color: var(--themeDarkColor);
     box-shadow: inset 0 1px 1px var(--inputBoxShadowColor);
-    color: var(--menuItemColor);
+    /* this list is dark in both themes */
+    color: #f1f1f2;
   }
 }
 

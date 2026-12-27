@@ -137,8 +137,8 @@ module.exports = {
 
   //
   // Menu
-  menuItemColor: '#e1e2e3',
-  menuItemHoverColor: '#fbfcfc',
+  menuItemColor: '#1f2024',
+  menuItemHoverColor: '#1f2024',
   menuItemHoverBackgroundColor: '#f5f7fa',
 
   //
