@@ -239,7 +239,7 @@ class TalearrSeriesPage extends Component {
         return null;
       }
 
-      const authors = [...new Set(paused.map((entry) => entry.authorName).filter((name) => !!name))];
+      const authors = [...new Set(paused.map((entry) => entry[format].authorName || entry.authorName).filter((name) => !!name))];
       const noun = format === 'audiobook' ? 'audiobooks' : 'ebooks';
 
       return (

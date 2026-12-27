@@ -14,6 +14,7 @@ using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Talearr.AudiobookOnly;
 using NzbDrone.Core.Talearr.GrabPolicy;
 using NzbDrone.Core.Talearr.Recordings;
+using NzbDrone.Core.Talearr.SharedCopies;
 
 namespace NzbDrone.Core.Talearr.SeriesMonitoring
 {
@@ -56,6 +57,7 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
         private readonly Logger _logger;
         private readonly object _applyLock = new object();
         private readonly ITalearrAudiobookOnlyService _audiobookOnly;
+        private readonly ITalearrSharedCopyService _sharedCopies;
 
         public TalearrSeriesMonitorService(ISeriesService seriesService,
                                            ISeriesBookLinkService linkService,
@@ -66,9 +68,11 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                                            ITalearrGrabPolicyService grabPolicyService,
                                            IManageCommandQueue commandQueueManager,
                                            Logger logger,
-                                           ITalearrAudiobookOnlyService audiobookOnly = null)
+                                           ITalearrAudiobookOnlyService audiobookOnly = null,
+                                           ITalearrSharedCopyService sharedCopies = null)
         {
             _audiobookOnly = audiobookOnly;
+            _sharedCopies = sharedCopies;
             _seriesService = seriesService;
             _linkService = linkService;
             _bookService = bookService;
@@ -294,7 +298,7 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                     continue;
                 }
 
-                var entries = VisibleEntries(BuildEntries(group.Rows, rule, includeFiles: true, authorBooks));
+                var entries = VisibleEntries(BuildEntries(group.Rows, rule, authorBooks));
                 result.Add(Summarize(group.Key, group.Rows, entries, rule));
             }
 
@@ -311,7 +315,7 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
 
             var rows = group.Rows;
             var rule = RuleOf(group, _store.Get);
-            var entries = VisibleEntries(BuildEntries(rows, rule, includeFiles: true));
+            var entries = VisibleEntries(BuildEntries(rows, rule));
 
             return new TalearrSeriesDetail
             {
@@ -415,11 +419,15 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
             lock (_applyLock)
             {
                 var rule = StoredRuleOf(group);
-                var entries = BuildEntries(rows, rule, includeFiles: false);
+                var entries = BuildEntries(rows, rule);
+
+                // The author of the row the state is about, which for a book by two authors need
+                // not be the one the entry is listed under. A book with a file waits for nobody.
                 var authorIds = entries
                     .Where(e => e.SkipReason == null)
-                    .Where(e => (isAudiobook ? e.Audiobook : e.Ebook) is { BookId: not null, AuthorMonitored: false })
-                    .Select(e => e.AuthorId)
+                    .Select(e => isAudiobook ? e.Audiobook : e.Ebook)
+                    .Where(state => state is { BookId: not null, AuthorMonitored: false, HasFiles: false })
+                    .Select(state => state.AuthorId)
                     .Where(id => id > 0)
                     .Distinct()
                     .ToList();
@@ -536,7 +544,7 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
         internal TalearrSeriesApplyResult ApplyRule(TalearrSeriesRule rule, List<Series> rows)
         {
             var result = new TalearrSeriesApplyResult { SeriesKey = rule.SeriesKey };
-            var entries = BuildEntries(rows, rule, includeFiles: true);
+            var entries = BuildEntries(rows, rule);
             var toSearch = new List<int>();
 
             foreach (var format in TalearrSeriesFormats.All)
@@ -594,7 +602,7 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                     toMonitor.Add((entry, state));
                 }
 
-                var newIds = toMonitor.Where(x => !x.State.Monitored).Select(x => x.State.BookId.Value).Distinct().ToList();
+                var newIds = toMonitor.Where(x => !x.State.AnyRowMonitored).Select(x => x.State.RuleBookId).Distinct().ToList();
                 if (newIds.Any())
                 {
                     _bookService.SetMonitoredForMediaType(newIds, format, true);
@@ -606,10 +614,9 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
 
                 foreach (var (entry, state) in toMonitor)
                 {
-                    var id = state.BookId.Value;
-                    if (!state.Monitored)
+                    if (!state.AnyRowMonitored)
                     {
-                        if (!now.TryGetValue(id, out var book) || !book.IsMonitoredForMediaType(format))
+                        if (!now.TryGetValue(state.RuleBookId, out var book) || !book.IsMonitoredForMediaType(format))
                         {
                             // Upstream refuses without a root folder for the format; try again later.
                             result.NotAllowed++;
@@ -638,7 +645,7 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
 
                     if (rule.SearchOnAdd && !state.HasFiles)
                     {
-                        toSearch.Add(id);
+                        toSearch.Add(state.BookId.Value);
                     }
                 }
 
@@ -713,7 +720,7 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
             return visible;
         }
 
-        internal List<TalearrSeriesEntry> BuildEntries(List<Series> rows, TalearrSeriesRule rule, bool includeFiles, Dictionary<int, List<Book>> authorBooks = null)
+        internal List<TalearrSeriesEntry> BuildEntries(List<Series> rows, TalearrSeriesRule rule, Dictionary<int, List<Book>> authorBooks = null)
         {
             var links = rows
                 .SelectMany(r => _linkService.GetLinksBySeries(r.Id) ?? new List<SeriesBookLink>())
@@ -742,9 +749,8 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                 w => (Links: w.ToList(), Rows: RowsOfWork(w.Key, w.Select(l => linkedBooks[l.BookId]).ToList(), authorBooks)),
                 StringComparer.OrdinalIgnoreCase);
 
-            var withFiles = includeFiles
-                ? BooksWithFiles(workRows.Values.SelectMany(w => w.Rows).Select(b => b.Id).Distinct().ToList())
-                : new HashSet<int>();
+            var withFiles = BooksWithFiles(workRows.Values.SelectMany(w => w.Rows).Select(b => b.Id).Distinct().ToList());
+            var heldElsewhere = RowsHeldByOtherAuthors(workRows.Values.SelectMany(w => w.Rows), withFiles);
 
             var positions = workRows.ToDictionary(
                 w => w.Key,
@@ -779,8 +785,8 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                         : (isExtra && !(rule?.IncludeExtras ?? false) ? "extra" : null)
                 };
 
-                entry.Audiobook = FormatState(TalearrSeriesFormats.Audiobook, rowsOfWork, rule, workKey, authors, withFiles);
-                entry.Ebook = FormatState(TalearrSeriesFormats.Ebook, rowsOfWork, rule, workKey, authors, withFiles);
+                entry.Audiobook = FormatState(TalearrSeriesFormats.Audiobook, rowsOfWork, rule, workKey, authors, withFiles, heldElsewhere);
+                entry.Ebook = FormatState(TalearrSeriesFormats.Ebook, rowsOfWork, rule, workKey, authors, withFiles, heldElsewhere);
                 entries.Add(entry);
             }
 
@@ -791,18 +797,28 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                 .ToList();
         }
 
-        private TalearrSeriesFormatState FormatState(string format, List<Book> rowsOfWork, TalearrSeriesRule rule, string workKey, Dictionary<int, Author> authors, HashSet<int> withFiles)
+        // A book by two authors is one row under each of them, and its file belongs to one of the
+        // rows. The state is that of the row with the file, else of a monitored one, else of the
+        // oldest. The rule itself turns on only the oldest row, and only when no row is monitored yet.
+        private TalearrSeriesFormatState FormatState(string format, List<Book> rowsOfWork, TalearrSeriesRule rule, string workKey, Dictionary<int, Author> authors, HashSet<int> withFiles, Dictionary<int, Book> heldElsewhere)
         {
             var mediaType = format == TalearrSeriesFormats.Audiobook ? BookMediaType.Audiobook : BookMediaType.Ebook;
             var ofFormat = rowsOfWork.Where(b => b.MediaType == mediaType).OrderBy(b => b.Id).ToList();
-            var primary = ofFormat.FirstOrDefault(b => !TalearrRecordingGroupService.IsCopySlug(b.TitleSlug));
+            var listings = ofFormat.Where(b => !TalearrRecordingGroupService.IsCopySlug(b.TitleSlug)).ToList();
+            var held = listings.Where(b => heldElsewhere.ContainsKey(b.Id)).Select(b => heldElsewhere[b.Id]).ToList();
+            var primary = listings.FirstOrDefault(b => withFiles.Contains(b.Id)) ??
+                          held.FirstOrDefault() ??
+                          listings.FirstOrDefault(b => b.IsMonitoredForMediaType(mediaType)) ??
+                          listings.FirstOrDefault();
             var handled = rule != null && rule.Handled.TryGetValue(format, out var list) && list.Contains(workKey, StringComparer.OrdinalIgnoreCase);
 
             var state = new TalearrSeriesFormatState
             {
                 Format = format,
                 Handled = handled,
-                Copies = ofFormat.Count(b => primary == null || b.Id != primary.Id)
+
+                // Another author's row of the book is not another recording of it.
+                Copies = ofFormat.Count(b => primary == null || (b.Id != primary.Id && (b.AuthorId == primary.AuthorId || TalearrRecordingGroupService.IsCopySlug(b.TitleSlug))))
             };
 
             if (primary == null)
@@ -812,11 +828,51 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
 
             var author = AuthorOf(primary.AuthorId, authors);
             state.BookId = primary.Id;
+            state.AuthorId = primary.AuthorId;
+            state.AuthorName = author?.Name;
             state.Monitored = primary.IsMonitoredForMediaType(mediaType);
             state.AuthorMonitored = author != null && author.IsMonitoredForMediaType(mediaType == BookMediaType.Audiobook);
-            state.HasFiles = withFiles.Contains(primary.Id);
+            state.HasFiles = withFiles.Contains(primary.Id) || held.Contains(primary);
+            state.RuleBookId = listings.First().Id;
+            state.AnyRowMonitored = listings.Concat(held).Any(b => b.IsMonitoredForMediaType(mediaType));
 
             return state;
+        }
+
+        // The rows that hold the file of a book under its other author, by the id of the row without
+        // one. They are often not among the rows of the series: an author's refresh links that
+        // author's books only.
+        private Dictionary<int, Book> RowsHeldByOtherAuthors(IEnumerable<Book> rows, HashSet<int> withFiles)
+        {
+            var result = new Dictionary<int, Book>();
+            if (_sharedCopies == null)
+            {
+                return result;
+            }
+
+            try
+            {
+                var owners = _sharedCopies.FindOwners(rows.Select(b => b.Id).Where(id => !withFiles.Contains(id)));
+                if (!owners.Any())
+                {
+                    return result;
+                }
+
+                var books = (_bookService.GetBooks(owners.Values.Select(o => o.OwnerBookId).Distinct().ToList()) ?? new List<Book>()).ToDictionary(b => b.Id);
+                foreach (var (bookId, owner) in owners)
+                {
+                    if (books.TryGetValue(owner.OwnerBookId, out var book))
+                    {
+                        result[bookId] = book;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "Talearr: unable to read which books have their file under another author");
+            }
+
+            return result;
         }
 
         private HashSet<int> BooksWithFiles(List<int> bookIds)

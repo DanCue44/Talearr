@@ -75,8 +75,13 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
     {
         public string Format { get; set; }
 
-        // The book row of this format (null when the library has no entry of this format).
+        // The book row of this format (null when the library has no entry of this format). A book by
+        // two authors has a row under each of them: the one with the file, else a monitored one.
         public int? BookId { get; set; }
+
+        // The author of that row.
+        public int AuthorId { get; set; }
+        public string AuthorName { get; set; }
         public bool Monitored { get; set; }
         public bool HasFiles { get; set; }
 
@@ -86,6 +91,11 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
         // Additional recordings of the book (Talearr recordings); never changed by a series rule.
         public int Copies { get; set; }
         public bool Handled { get; set; }
+
+        // For the rule only: the row it monitors, and whether the book is monitored already, under
+        // whichever author.
+        internal int RuleBookId { get; set; }
+        internal bool AnyRowMonitored { get; set; }
     }
 
     public sealed class TalearrSeriesEntry

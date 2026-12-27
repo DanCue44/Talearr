@@ -48,6 +48,11 @@ What it does not do:
 - **Books by authors Talearr does not have.** A series that continues with a co-author's book
   picks it up once that author is in the library. Use Add New > series search to add the author.
 
+A book by two authors who are both in the library is one book of the series. It counts as
+downloaded when its file is under either author, it is not searched then, and a rule leaves it
+alone when it is monitored under one of them already. With no file, the monitored listing is the
+one that is searched.
+
 Downloads go through the normal search, so the grab policy (unabridged only, bundles, failed
 download retries) and the recordings upgrade guard apply exactly as for any other book.
 

@@ -12,6 +12,7 @@ using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Talearr.GrabPolicy;
 using NzbDrone.Core.Talearr.SeriesMonitoring;
+using NzbDrone.Core.Talearr.SharedCopies;
 
 namespace Chaptarr.Core.Test.Talearr.SeriesMonitoring
 {
@@ -29,6 +30,7 @@ namespace Chaptarr.Core.Test.Talearr.SeriesMonitoring
         private Dictionary<int, Author> _authors;
         private HashSet<int> _withFiles;
         private HashSet<int> _noRootFolder;
+        private Dictionary<int, int> _heldBy;
         private Dictionary<string, string> _config;
         private List<Command> _pushed;
         private List<Author> _updatedAuthors;
@@ -61,6 +63,7 @@ namespace Chaptarr.Core.Test.Talearr.SeriesMonitoring
 
             _withFiles = new HashSet<int> { 3410 };
             _noRootFolder = new HashSet<int>();
+            _heldBy = new Dictionary<int, int>();
             _config = new Dictionary<string, string>();
             _pushed = new List<Command>();
             _updatedAuthors = new List<Author>();
@@ -140,8 +143,13 @@ namespace Chaptarr.Core.Test.Talearr.SeriesMonitoring
                 return null;
             });
 
+            var (sharedCopies, sharedFake) = Fake<ITalearrSharedCopyService>.Create();
+            sharedFake.On(nameof(ITalearrSharedCopyService.FindOwners), args => ((IEnumerable<int>)args[0])
+                .Where(_heldBy.ContainsKey)
+                .ToDictionary(id => id, id => new TalearrSharedCopy { BookId = id, OwnerBookId = _heldBy[id] }));
+
             var store = new TalearrSeriesRuleStore(repository, LogManager.GetCurrentClassLogger());
-            return new TalearrSeriesMonitorService(series, links, books, authors, media, store, grabPolicy, queue, LogManager.GetCurrentClassLogger());
+            return new TalearrSeriesMonitorService(series, links, books, authors, media, store, grabPolicy, queue, LogManager.GetCurrentClassLogger(), sharedCopies: sharedCopies);
         }
 
         private List<int> Searched() => _pushed.OfType<BookSearchCommand>().SelectMany(c => c.BookIds).ToList();
@@ -305,6 +313,148 @@ namespace Chaptarr.Core.Test.Talearr.SeriesMonitoring
             Assert.That(_books[3600].AudiobookMonitored, Is.False);
             Assert.That(detail.Entries.Single(e => e.Position == "2").Audiobook.Copies, Is.EqualTo(1));
             Assert.That(detail.Entries.Single(e => e.Position == "2").Audiobook.BookId, Is.EqualTo(3415));
+        }
+
+        // A book by two authors is one row under each of them, and the file hangs on one of the
+        // rows only: here on Hystad's, the row with the higher id.
+        private const int Hystad = 8;
+        private const int GrishamRow = 3700;
+        private const int HystadRow = 3701;
+
+        private void AddCowrittenBook(bool hystadRowLinked = true)
+        {
+            _authors[Hystad] = new Author { Id = Hystad, Name = "Nathan Hystad", AudiobookMonitored = true };
+
+            foreach (var (id, authorId) in new[] { (GrishamRow, 7), (HystadRow, Hystad) })
+            {
+                _books[id] = new Book { Id = id, AuthorId = authorId, Title = "The Partners", BaseBookId = "hc:777", MediaType = BookMediaType.Audiobook, TitleSlug = "a-" + id };
+            }
+
+            _links.Add(new SeriesBookLink { SeriesId = AudioSeries, BookId = GrishamRow, Position = "4", IsPrimary = true });
+            if (hystadRowLinked)
+            {
+                _links.Add(new SeriesBookLink { SeriesId = AudioSeries, BookId = HystadRow, Position = "4", IsPrimary = true });
+            }
+        }
+
+        private TalearrSeriesFormatState Cowritten() => _service.GetDetail(AudioSeries).Entries.Single(e => e.BaseBookId == "hc:777").Audiobook;
+
+        [Test]
+        public void a_cowritten_book_with_its_file_under_the_other_author_is_downloaded()
+        {
+            AddCowrittenBook();
+            _withFiles.Add(HystadRow);
+
+            Assert.That(Cowritten().HasFiles, Is.True);
+            Assert.That(Cowritten().BookId, Is.EqualTo(HystadRow), "the page links to the row with the file");
+            Assert.That(Cowritten().Copies, Is.EqualTo(0), "the other author's row is not another recording");
+            Assert.That(_service.GetSeries().Single(s => s.SeriesIds.Contains(AudioSeries)).AudiobookFiles, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void a_cowritten_book_with_a_file_is_not_searched_and_the_other_row_is_not_monitored()
+        {
+            AddCowrittenBook();
+            _withFiles.Add(HystadRow);
+
+            _service.SetRule(AudioSeries, new TalearrSeriesRuleRequest { Audiobook = true });
+            _service.ApplyAll();
+
+            Assert.That(Searched(), Is.EquivalentTo(new[] { 3415, 3409 }));
+            Assert.That(_books[GrishamRow].AudiobookMonitored, Is.True, "the row the rule has always acted on");
+            Assert.That(_books[HystadRow].AudiobookMonitored, Is.False);
+        }
+
+        [Test]
+        public void a_cowritten_book_monitored_under_one_author_is_not_monitored_under_the_other()
+        {
+            AddCowrittenBook();
+            _books[HystadRow].SetMonitoredForMediaType("audiobook", true);
+
+            _service.SetRule(AudioSeries, new TalearrSeriesRuleRequest { Audiobook = true });
+
+            Assert.That(_books[GrishamRow].AudiobookMonitored, Is.False);
+            Assert.That(Searched(), Is.EquivalentTo(new[] { 3415, 3409, HystadRow }), "the monitored row is searched, once");
+            Assert.That(Cowritten().BookId, Is.EqualTo(HystadRow));
+
+            _pushed.Clear();
+            _service.ApplyAll();
+            Assert.That(Searched(), Is.Empty);
+        }
+
+        [Test]
+        public void a_cowritten_book_with_no_file_and_no_monitoring_uses_the_lowest_row()
+        {
+            AddCowrittenBook();
+
+            _service.SetRule(AudioSeries, new TalearrSeriesRuleRequest { Audiobook = true });
+
+            Assert.That(_books[GrishamRow].AudiobookMonitored, Is.True);
+            Assert.That(_books[HystadRow].AudiobookMonitored, Is.False);
+            Assert.That(Searched(), Is.EquivalentTo(new[] { 3415, 3409, GrishamRow }));
+        }
+
+        [Test]
+        public void a_waiting_cowritten_book_is_not_searched_once_the_other_author_has_the_file()
+        {
+            AddCowrittenBook();
+            _authors[7].AudiobookMonitored = false;
+            _service.SetRule(AudioSeries, new TalearrSeriesRuleRequest { Audiobook = true });
+            Assert.That(Searched(), Is.Empty);
+
+            _withFiles.Add(HystadRow);
+            _authors[7].AudiobookMonitored = true;
+            _service.ApplyAll();
+
+            Assert.That(Searched(), Is.EquivalentTo(new[] { 3415, 3409 }));
+        }
+
+        // An author's refresh links that author's rows only, so the row with the file is often not
+        // linked to the series.
+        [Test]
+        public void a_cowritten_book_whose_file_row_is_not_in_the_series_is_downloaded_and_not_searched()
+        {
+            AddCowrittenBook(hystadRowLinked: false);
+            _withFiles.Add(HystadRow);
+            _heldBy[GrishamRow] = HystadRow;
+
+            Assert.That(Cowritten().HasFiles, Is.True);
+            Assert.That(Cowritten().BookId, Is.EqualTo(HystadRow));
+            Assert.That(Cowritten().Copies, Is.EqualTo(0));
+
+            _service.SetRule(AudioSeries, new TalearrSeriesRuleRequest { Audiobook = true });
+
+            Assert.That(Searched(), Is.EquivalentTo(new[] { 3415, 3409 }));
+            Assert.That(_books[HystadRow].AudiobookMonitored, Is.False);
+            Assert.That(_service.GetDetail(AudioSeries).Entries.Count(e => e.Title == "The Partners"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void turning_the_format_on_picks_the_author_of_the_waiting_row()
+        {
+            AddCowrittenBook();
+            _authors[Hystad].AudiobookMonitored = false;
+            _books[HystadRow].SetMonitoredForMediaType("audiobook", true);
+            _service.SetRule(AudioSeries, new TalearrSeriesRuleRequest { Audiobook = true });
+            Assert.That(Cowritten().AuthorName, Is.EqualTo("Nathan Hystad"));
+
+            _service.EnableAuthors(AudioSeries, "audiobook");
+
+            Assert.That(_updatedAuthors.Select(a => a.Id), Is.EqualTo(new[] { Hystad }));
+            Assert.That(Searched(), Is.EquivalentTo(new[] { 3415, 3409, HystadRow }));
+        }
+
+        [Test]
+        public void an_author_is_not_turned_on_for_a_book_that_has_its_file()
+        {
+            AddCowrittenBook();
+            _authors[Hystad].AudiobookMonitored = false;
+            _withFiles.Add(HystadRow);
+            _service.SetRule(AudioSeries, new TalearrSeriesRuleRequest { Audiobook = true });
+
+            _service.EnableAuthors(AudioSeries, "audiobook");
+
+            Assert.That(_updatedAuthors, Is.Empty);
         }
 
         [Test]
