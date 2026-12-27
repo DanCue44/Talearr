@@ -2,7 +2,7 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
-## Unreleased
+## 0.18.95 - 2026-12-26
 
 ### Fixed
 - The Series page no longer lists a novel twice when Hardcover has a second copy of it next to one marked as a collection, such as The End of All Things (#40).
