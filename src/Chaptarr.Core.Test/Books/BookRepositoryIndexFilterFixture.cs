@@ -242,6 +242,26 @@ namespace Chaptarr.Core.Test.Books
                     UPDATE ""Books"" SET ""SeriesName"" = 'Gamma', ""SeriesPosition"" = '1-3' WHERE ""Id"" = 8;"));
         }
 
+        // By last name, as in the other views, and so are the letters. 30 has no sort name.
+        [TestCase("authorTitle")]
+        [TestCase("authorSeries")]
+        public void author_sorts_should_go_by_last_name(string sortKey)
+        {
+            WithRepository(
+                sut =>
+                {
+                    var authors = sut.GetBooksPaged(0, 100, sortKey, "ASC", includeUnmonitored: true).Records.Select(book => book.AuthorId).Distinct();
+                    Assert.That(authors, Is.EqualTo(new[] { 20, 30, 10 }));
+
+                    var buckets = sut.GetBookBuckets(sortKey, "ASC", includeUnmonitored: true);
+                    Assert.That(buckets.CumulativeIndexes, Is.EquivalentTo(new Dictionary<string, int> { ["A"] = 0, ["M"] = 2, ["Z"] = 3 }));
+                },
+                connection => connection.Execute(@"
+                    UPDATE ""Authors"" SET ""Name"" = 'Ann Zed', ""SortNameLastFirst"" = 'zed, ann' WHERE ""Id"" = 10;
+                    UPDATE ""Authors"" SET ""Name"" = 'Zoe Adams', ""SortNameLastFirst"" = 'adams, zoe' WHERE ""Id"" = 20;
+                    UPDATE ""Authors"" SET ""Name"" = 'Mononym', ""SortNameLastFirst"" = '' WHERE ""Id"" = 30;"));
+        }
+
         // Every other choice of the page's sort menu. Books that are equal follow by title:
         // 4 Audio Only File, 8 Different Profile, 9 Ebook-Dated, 3 Existing, 5 Future Missing,
         // 7 Future-Monitored, 1 Missing Now, 6 Paused, 2 Unmonitored.

@@ -888,14 +888,14 @@ namespace NzbDrone.Core.Books
             {
                 case "authortitle":
                     joinClause = "INNER JOIN \"Authors\" a ON a.\"Id\" = b.\"AuthorId\"";
-                    sortExpr = "LOWER(COALESCE(a.\"Name\", ''))";
+                    sortExpr = TalearrAuthorSeriesSort.AuthorSql("a");
                     bucketSourceExpr = sortExpr;
                     orderByExpr = $"{sortExpr} {sortDirectionNormalized}, LOWER(COALESCE(b.\"CleanTitle\", b.\"Title\", '')) {sortDirectionNormalized}, b.\"Id\" {sortDirectionNormalized}";
                     break;
 
                 case TalearrAuthorSeriesSort.SortKey:
                     joinClause = "INNER JOIN \"Authors\" a ON a.\"Id\" = b.\"AuthorId\"";
-                    sortExpr = "LOWER(COALESCE(a.\"Name\", ''))";
+                    sortExpr = TalearrAuthorSeriesSort.AuthorSql("a");
                     bucketSourceExpr = sortExpr;
                     orderByExpr = TalearrAuthorSeriesSort.OrderBySql("a", "b", sortDirectionNormalized, _database.DatabaseType);
                     break;
@@ -1274,8 +1274,8 @@ namespace NzbDrone.Core.Books
             {
                 ["cleantitle"] = $"LOWER(COALESCE(\"{tableName}\".\"CleanTitle\", \"{tableName}\".\"Title\", ''))",
                 ["title"] = $"LOWER(COALESCE(\"{tableName}\".\"CleanTitle\", \"{tableName}\".\"Title\", ''))",
-                ["authortitle"] = "LOWER(\"Authors\".\"Name\")",
-                [TalearrAuthorSeriesSort.SortKey] = "LOWER(\"Authors\".\"Name\")",
+                ["authortitle"] = TalearrAuthorSeriesSort.AuthorSql("\"Authors\""),
+                [TalearrAuthorSeriesSort.SortKey] = TalearrAuthorSeriesSort.AuthorSql("\"Authors\""),
                 ["releasedate"] = $"\"{tableName}\".\"ReleaseDate\"",
                 ["added"] = $"\"{tableName}\".\"Added\"",
                 ["id"] = $"\"{tableName}\".\"Id\"",

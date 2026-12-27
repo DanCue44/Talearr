@@ -13,12 +13,18 @@ namespace NzbDrone.Core.Talearr
         // After every numbered book of the series.
         private const string NoPosition = "999999";
 
+        // The name the page sorts authors by in its other views, last name first ("scalzi, john").
+        public static string AuthorSql(string authors)
+        {
+            return $"LOWER(COALESCE(NULLIF({authors}.\"SortNameLastFirst\", ''), {authors}.\"Name\", ''))";
+        }
+
         public static string OrderBySql(string authors, string books, string direction, DatabaseType databaseType)
         {
             var title = $"LOWER(COALESCE({books}.\"CleanTitle\", {books}.\"Title\", ''))";
             var series = $"LOWER(COALESCE({books}.\"SeriesName\", ''))";
 
-            return $"LOWER(COALESCE({authors}.\"Name\", '')) {direction}, " +
+            return $"{AuthorSql(authors)} {direction}, " +
                    $"CASE WHEN {series} = '' THEN 1 ELSE 0 END ASC, " +
                    $"{series} {direction}, " +
                    $"{PositionSql(books, databaseType)} {direction}, " +

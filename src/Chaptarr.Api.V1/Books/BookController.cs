@@ -1214,7 +1214,7 @@ namespace Chaptarr.Api.V1.Books
             var result = _bookService.GetBookBuckets(sortKey, sortDirection, includeUnmonitored, null, downloaded, monitored, missing, wanted);
             var byAuthorName = string.Equals(sortKey, "authorTitle", StringComparison.OrdinalIgnoreCase) ||
                                string.Equals(sortKey, TalearrAuthorSeriesSort.SortKey, StringComparison.OrdinalIgnoreCase)
-                ? _authorService.GetAllAuthors().ToDictionary(a => a.Id, a => a.Name)
+                ? _authorService.GetAllAuthors().ToDictionary(a => a.Id, a => string.IsNullOrEmpty(a.SortNameLastFirst) ? a.Name : a.SortNameLastFirst)
                 : null;
 
             var buckets = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
