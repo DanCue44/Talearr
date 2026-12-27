@@ -242,10 +242,41 @@ namespace Chaptarr.Core.Test.Books
                     UPDATE ""Books"" SET ""SeriesName"" = 'Gamma', ""SeriesPosition"" = '1-3' WHERE ""Id"" = 8;"));
         }
 
+        // Every other choice of the page's sort menu. Books that are equal follow by title:
+        // 4 Audio Only File, 8 Different Profile, 9 Ebook-Dated, 3 Existing, 5 Future Missing,
+        // 7 Future-Monitored, 1 Missing Now, 6 Paused, 2 Unmonitored.
+        // Folders: 10 has /books/Zed for ebooks and nothing for audiobooks (6), 20 only a root folder
+        // (/audio/ + Bob), 30 /Books/ann.
+        [TestCase("status", "ASC", new[] { 2, 4, 8, 9, 3, 5, 7, 1, 6 })]
+        [TestCase("status", "DESC", new[] { 4, 8, 9, 3, 5, 7, 1, 6, 2 })]
+        [TestCase("qualityProfileId", "ASC", new[] { 4, 3, 5, 1, 2, 8, 9, 7, 6 })]
+        [TestCase("qualityProfileId", "DESC", new[] { 9, 7, 6, 8, 4, 3, 5, 1, 2 })]
+        [TestCase("bookFileCount", "ASC", new[] { 9, 5, 7, 1, 6, 2, 4, 3, 8 })]
+        [TestCase("bookFileCount", "DESC", new[] { 8, 4, 3, 9, 5, 7, 1, 6, 2 })]
+        [TestCase("path", "ASC", new[] { 9, 7, 8, 4, 3, 5, 1, 2, 6 })]
+        [TestCase("path", "DESC", new[] { 4, 3, 5, 1, 2, 8, 9, 7, 6 })]
+        [TestCase("authorName", "ASC", new[] { 8, 9, 7, 4, 3, 5, 1, 6, 2 })]
+        public void paged_books_should_follow_every_choice_of_the_sort_menu(string sortKey, string direction, int[] expected)
+        {
+            WithRepository(
+                sut =>
+                {
+                    var paged = sut.GetBooksPaged(0, 100, sortKey, direction, includeUnmonitored: true);
+                    var sorted = sut.GetSortedBooks(sortKey, direction, true, null, null, null);
+
+                    Assert.That(paged.Records.Select(book => book.Id), Is.EqualTo(expected));
+                    Assert.That(sorted.Select(book => book.Id), Is.EqualTo(expected), "the All formats view");
+                },
+                connection => connection.Execute(@"
+                    UPDATE ""Authors"" SET ""Name"" = 'Zed', ""EbookPath"" = '/books/Zed' WHERE ""Id"" = 10;
+                    UPDATE ""Authors"" SET ""Name"" = 'Bob', ""AudiobookPath"" = '', ""AudiobookRootFolderPath"" = '/audio/' WHERE ""Id"" = 20;
+                    UPDATE ""Authors"" SET ""Name"" = 'Ann', ""EbookPath"" = '/Books/ann' WHERE ""Id"" = 30;"));
+        }
+
         // Authors has monitored columns of its own, which made these filters fail once it was joined.
         [Test]
-        public void author_sorts_should_work_with_every_filter(
-            [Values("authorTitle", "authorSeries")] string sortKey,
+        public void sorts_that_join_other_tables_should_work_with_every_filter(
+            [Values("authorTitle", "authorSeries", "authorName", "status", "qualityProfileId", "bookFileCount", "path")] string sortKey,
             [Values(null, "audiobook", "ebook")] string mediaType)
         {
             WithRepository(sut =>
@@ -371,12 +402,18 @@ namespace Chaptarr.Core.Test.Books
                 CREATE TABLE ""Authors"" (
                     ""Id"" INTEGER PRIMARY KEY,
                     ""Name"" TEXT NULL,
+                    ""SortName"" TEXT NULL,
+                    ""SortNameLastFirst"" TEXT NULL,
                     ""AudiobookMonitored"" INTEGER NULL,
                     ""AudiobookMonitorNewItems"" INTEGER NULL,
                     ""EbookMonitored"" INTEGER NULL,
                     ""EbookMonitorNewItems"" INTEGER NULL,
                     ""AudiobookQualityProfileId"" INTEGER NULL,
-                    ""EbookQualityProfileId"" INTEGER NULL
+                    ""EbookQualityProfileId"" INTEGER NULL,
+                    ""AudiobookPath"" TEXT NULL,
+                    ""EbookPath"" TEXT NULL,
+                    ""AudiobookRootFolderPath"" TEXT NULL,
+                    ""EbookRootFolderPath"" TEXT NULL
                 );
             ");
 

@@ -1261,7 +1261,7 @@ namespace NzbDrone.Core.Books
         // The book index filters plus its ORDER BY; shared by the paged list and the full sorted list.
         private SqlBuilder CreateSortedBooksBuilder(string sortKey, string sortDirection, bool includeUnmonitored, string mediaType, bool? downloaded, bool? monitored, bool? missing, bool? wanted)
         {
-            var allowedSortKeys = new HashSet<string> { "cleantitle", "title", "authortitle", TalearrAuthorSeriesSort.SortKey, "releasedate", "added", "id", "sizeondisk" };
+            var allowedSortKeys = new HashSet<string>(TalearrBookIndexSort.SortKeys) { "cleantitle", "title", "authortitle", TalearrAuthorSeriesSort.SortKey, "releasedate", "added", "id", "sizeondisk" };
             if (string.IsNullOrWhiteSpace(sortKey) || !allowedSortKeys.Contains(sortKey.ToLowerInvariant()))
             {
                 sortKey = "title";
@@ -1283,11 +1283,11 @@ namespace NzbDrone.Core.Books
             };
 
             var normalizedSortKey = sortKey.ToLowerInvariant();
-            var sortColumn = columnMap[normalizedSortKey];
+            columnMap.TryGetValue(normalizedSortKey, out var sortColumn);
             var builder = CreatePagedBooksBuilder(includeUnmonitored, mediaType, downloaded, monitored, missing, wanted);
             builder.Select(typeof(Book));
 
-            if (normalizedSortKey == "sizeondisk")
+            if (normalizedSortKey == "sizeondisk" || normalizedSortKey == TalearrBookIndexSort.FileCount)
             {
                 builder.LeftJoin($@"({BookFileStatisticsSql.GroupedByBook}) AS ""FileStatistics"" ON ""FileStatistics"".""BookId"" = ""{tableName}"".""Id""");
             }
@@ -1301,6 +1301,11 @@ namespace NzbDrone.Core.Books
             {
                 builder.InnerJoin($"\"Authors\" ON \"Authors\".\"Id\" = \"{tableName}\".\"AuthorId\"");
                 builder.OrderBy(TalearrAuthorSeriesSort.OrderBySql("\"Authors\"", $"\"{tableName}\"", sortDirection, _database.DatabaseType));
+            }
+            else if (TalearrBookIndexSort.SortKeys.Contains(normalizedSortKey))
+            {
+                builder.LeftJoin($"\"Authors\" ON \"Authors\".\"Id\" = \"{tableName}\".\"AuthorId\"");
+                builder.OrderBy(TalearrBookIndexSort.OrderBySql(normalizedSortKey, "\"Authors\"", $"\"{tableName}\"", "\"FileStatistics\"", sortDirection, _database.DatabaseType));
             }
             else if (normalizedSortKey == "id")
             {

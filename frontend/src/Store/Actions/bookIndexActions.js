@@ -174,6 +174,11 @@ export const defaultState = {
   sortPredicates: {
     ...sortPredicates,
 
+    // As the status column shows it; a book has no status field of its own
+    status: function(item) {
+      return item.audiobookMonitored || item.ebookMonitored ? 1 : 0;
+    },
+
     authorName: function(item) {
       return item.author.sortName;
     },
