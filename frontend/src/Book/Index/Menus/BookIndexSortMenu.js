@@ -48,6 +48,15 @@ function BookIndexSortMenu(props) {
         </SortMenuItem>
 
         <SortMenuItem
+          name="authorSeries"
+          sortKey={sortKey}
+          sortDirection={sortDirection}
+          onPress={onSortSelect}
+        >
+          {translate('AuthorSeries')}
+        </SortMenuItem>
+
+        <SortMenuItem
           name="releaseDate"
           sortKey={sortKey}
           sortDirection={sortDirection}

@@ -179,7 +179,7 @@ class BookIndex extends Component {
       useClientSidePosters
     } = this.props;
 
-    const isSortableForJumpBar = sortKey === 'title' || sortKey === 'authorTitle' || sortKey === 'cleanTitle';
+    const isSortableForJumpBar = sortKey === 'title' || sortKey === 'authorTitle' || sortKey === 'authorSeries' || sortKey === 'cleanTitle';
 
     // Reset if not sorting by sortName
     if (!isSortableForJumpBar) {

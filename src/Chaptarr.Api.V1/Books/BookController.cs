@@ -33,6 +33,7 @@ using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Profiles.Metadata;
 using NzbDrone.Core.Profiles.Qualities;
 using NzbDrone.Core.RootFolders;
+using NzbDrone.Core.Talearr;
 using NzbDrone.Core.Talearr.EditionLocks;
 using NzbDrone.Core.Talearr.Titles;
 using NzbDrone.Core.Validation;
@@ -1211,7 +1212,8 @@ namespace Chaptarr.Api.V1.Books
 
             // Files, size and authors are the same grouped or not; works replace rows in the counts
             var result = _bookService.GetBookBuckets(sortKey, sortDirection, includeUnmonitored, null, downloaded, monitored, missing, wanted);
-            var byAuthorName = string.Equals(sortKey, "authorTitle", StringComparison.OrdinalIgnoreCase)
+            var byAuthorName = string.Equals(sortKey, "authorTitle", StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(sortKey, TalearrAuthorSeriesSort.SortKey, StringComparison.OrdinalIgnoreCase)
                 ? _authorService.GetAllAuthors().ToDictionary(a => a.Id, a => a.Name)
                 : null;
 

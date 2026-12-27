@@ -14,6 +14,8 @@ function createUnoptimizedSelector(uiSection) {
             id: book.id,
             title: book.title,
             authorTitle: book.authorTitle,
+            // The letter bar reads the field named like the sort
+            authorSeries: book.authorTitle,
             groupBookIds,
             formats
           };
@@ -35,7 +37,8 @@ function createUnoptimizedSelector(uiSection) {
         return {
           id,
           title,
-          authorTitle
+          authorTitle,
+          authorSeries: authorTitle
         };
       });
 

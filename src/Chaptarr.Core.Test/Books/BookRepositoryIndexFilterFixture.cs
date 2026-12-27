@@ -209,6 +209,62 @@ namespace Chaptarr.Core.Test.Books
             });
         }
 
+        // Author 10: Alpha 2 (book 3), Alpha 10 (4), Beta 0.5 (1), Beta with no number (2), no series (5, 6).
+        // Author 20: no series (9, 7). Author 30: Gamma 1-3 (8).
+        [TestCase("ASC", new[] { 3, 4, 1, 2, 5, 6, 9, 7, 8 })]
+        [TestCase("DESC", new[] { 8, 7, 9, 2, 1, 4, 3, 6, 5 })]
+        public void author_series_sort_should_follow_the_reading_order(string direction, int[] expected)
+        {
+            WithRepository(
+                sut =>
+                {
+                    var paged = sut.GetBooksPaged(
+                        offset: 0,
+                        pageSize: 100,
+                        sortKey: "authorSeries",
+                        sortDirection: direction,
+                        includeUnmonitored: true);
+
+                    Assert.That(paged.Records.Select(book => book.Id), Is.EqualTo(expected));
+
+                    var buckets = sut.GetBookBuckets("authorSeries", direction, includeUnmonitored: true);
+
+                    // The letters are the authors', and each one starts at that author's first book.
+                    Assert.That(buckets.Buckets, Is.EquivalentTo(new Dictionary<string, int> { ["A"] = 6, ["B"] = 2, ["C"] = 1 }));
+                    Assert.That(buckets.CumulativeIndexes["B"], Is.EqualTo(direction == "ASC" ? 6 : 1));
+                },
+                connection => connection.Execute(@"
+                    UPDATE ""Authors"" SET ""Name"" = CASE ""Id"" WHEN 10 THEN 'Ann' WHEN 20 THEN 'bob' ELSE 'Cy' END;
+                    UPDATE ""Books"" SET ""SeriesName"" = 'Alpha', ""SeriesPosition"" = '2' WHERE ""Id"" = 3;
+                    UPDATE ""Books"" SET ""SeriesName"" = 'alpha', ""SeriesPosition"" = '10' WHERE ""Id"" = 4;
+                    UPDATE ""Books"" SET ""SeriesName"" = 'Beta', ""SeriesPosition"" = '0.5' WHERE ""Id"" = 1;
+                    UPDATE ""Books"" SET ""SeriesName"" = 'Beta', ""SeriesPosition"" = '' WHERE ""Id"" = 2;
+                    UPDATE ""Books"" SET ""SeriesName"" = 'Gamma', ""SeriesPosition"" = '1-3' WHERE ""Id"" = 8;"));
+        }
+
+        // Authors has monitored columns of its own, which made these filters fail once it was joined.
+        [Test]
+        public void author_sorts_should_work_with_every_filter(
+            [Values("authorTitle", "authorSeries")] string sortKey,
+            [Values(null, "audiobook", "ebook")] string mediaType)
+        {
+            WithRepository(sut =>
+            {
+                List<int> Ids(string key, bool all, bool? monitored = null, bool? downloaded = null, bool? missing = null, bool? wanted = null)
+                {
+                    return sut.GetBooksPaged(0, 100, key, "ASC", all, mediaType, downloaded, monitored, missing, wanted)
+                        .Records.Select(book => book.Id).ToList();
+                }
+
+                Assert.That(Ids(sortKey, false), Is.EquivalentTo(Ids("title", false)));
+                Assert.That(Ids(sortKey, true, monitored: true), Is.EquivalentTo(Ids("title", true, monitored: true)));
+                Assert.That(Ids(sortKey, true, monitored: false), Is.EquivalentTo(Ids("title", true, monitored: false)));
+                Assert.That(Ids(sortKey, true, downloaded: true), Is.EquivalentTo(Ids("title", true, downloaded: true)));
+                Assert.That(Ids(sortKey, true, missing: true), Is.EquivalentTo(Ids("title", true, missing: true)));
+                Assert.That(Ids(sortKey, true, wanted: true), Is.EquivalentTo(Ids("title", true, wanted: true)));
+            });
+        }
+
         [Test]
         public void paged_size_sort_should_preserve_media_type_and_downloaded_filters()
         {
@@ -264,7 +320,7 @@ namespace Chaptarr.Core.Test.Books
             });
         }
 
-        private static void WithRepository(Action<BookRepository> action)
+        private static void WithRepository(Action<BookRepository> action, Action<SqliteConnection> arrange = null)
         {
             var databasePath = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"book_index_filter_{Guid.NewGuid():N}.db");
             var connectionString = new SqliteConnectionStringBuilder
@@ -282,6 +338,7 @@ namespace Chaptarr.Core.Test.Books
                     connection.Execute("PRAGMA synchronous = OFF;");
                     CreateSchema(connection);
                     SeedBooks(connection);
+                    arrange?.Invoke(connection);
                 }
 
                 var database = new Database("main", () =>
@@ -313,6 +370,7 @@ namespace Chaptarr.Core.Test.Books
             connection.Execute(@"
                 CREATE TABLE ""Authors"" (
                     ""Id"" INTEGER PRIMARY KEY,
+                    ""Name"" TEXT NULL,
                     ""AudiobookMonitored"" INTEGER NULL,
                     ""AudiobookMonitorNewItems"" INTEGER NULL,
                     ""EbookMonitored"" INTEGER NULL,
@@ -332,6 +390,8 @@ namespace Chaptarr.Core.Test.Books
                     ""AudiobookMonitored"" INTEGER NOT NULL,
                     ""EbookMonitored"" INTEGER NOT NULL,
                     ""ReleaseDate"" TEXT NULL,
+                    ""SeriesName"" TEXT NULL,
+                    ""SeriesPosition"" TEXT NULL,
                     ""HardcoverBookId"" TEXT NULL
                 );
             ");

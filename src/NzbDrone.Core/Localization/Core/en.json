@@ -203,6 +203,7 @@
   "AuthorProgressBarText": "Owned: {availableBookCount} / Released or owned: {bookCount} (All monitored: {totalBookCount}, Files: {bookFileCount})",
   "AuthorSearchInputConnectHardcoverHint": "Connect Hardcover in Quickstart to enable this search",
   "AuthorSearchInputSearchProviderForQuery": "Search {providerLabel} for {query}",
+  "AuthorSeries": "Author, Series",
   "AuthorTitle": "Author, Title",
   "Authors": "Authors",
   "AuthorsLabel": "Authors:",

@@ -9,6 +9,7 @@ using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Qualities;
+using NzbDrone.Core.Talearr;
 using NzbDrone.Core.Talearr.AudiobookOnly;
 using NzbDrone.Core.Talearr.ReleaseDates;
 using NzbDrone.Core.Talearr.SharedCopies;
@@ -892,6 +893,13 @@ namespace NzbDrone.Core.Books
                     orderByExpr = $"{sortExpr} {sortDirectionNormalized}, LOWER(COALESCE(b.\"CleanTitle\", b.\"Title\", '')) {sortDirectionNormalized}, b.\"Id\" {sortDirectionNormalized}";
                     break;
 
+                case TalearrAuthorSeriesSort.SortKey:
+                    joinClause = "INNER JOIN \"Authors\" a ON a.\"Id\" = b.\"AuthorId\"";
+                    sortExpr = "LOWER(COALESCE(a.\"Name\", ''))";
+                    bucketSourceExpr = sortExpr;
+                    orderByExpr = TalearrAuthorSeriesSort.OrderBySql("a", "b", sortDirectionNormalized, _database.DatabaseType);
+                    break;
+
                 case "cleantitle":
                 case "title":
                     sortExpr = "LOWER(COALESCE(b.\"CleanTitle\", b.\"Title\", ''))";
@@ -1104,10 +1112,11 @@ namespace NzbDrone.Core.Books
             var missingOrWanted = missing == true || wanted == true;
             var effectiveMonitored = missingOrWanted ? true : monitored;
 
+            // Talearr: the columns carry their table, as Authors, joined for sorting, has some of the same names
             if (!effectiveMonitored.HasValue && !includeUnmonitored)
             {
                 var trueIndicator = _database.DatabaseType == DatabaseType.PostgreSQL ? "true" : "1";
-                builder.Where($"(\"AudiobookMonitored\" = {trueIndicator} OR \"EbookMonitored\" = {trueIndicator})");
+                builder.Where($"(\"{tableName}\".\"AudiobookMonitored\" = {trueIndicator} OR \"{tableName}\".\"EbookMonitored\" = {trueIndicator})");
             }
 
             if (!string.IsNullOrWhiteSpace(normalizedMediaType))
@@ -1116,7 +1125,7 @@ namespace NzbDrone.Core.Books
                 {
                     normalizedMediaTypeForFiles = normalizedMediaType;
                     var mediaTypeValue = normalizedMediaType == "audiobook" ? 0 : 1;
-                    builder.Where("\"MediaType\" = @mediaType", new { mediaType = mediaTypeValue });
+                    builder.Where($"\"{tableName}\".\"MediaType\" = @mediaType", new { mediaType = mediaTypeValue });
                 }
             }
 
@@ -1126,15 +1135,15 @@ namespace NzbDrone.Core.Books
 
                 if (normalizedMediaTypeForFiles == "audiobook")
                 {
-                    builder.Where("\"AudiobookMonitored\" = @monitored", new { monitored = monitoredValue });
+                    builder.Where($"\"{tableName}\".\"AudiobookMonitored\" = @monitored", new { monitored = monitoredValue });
                 }
                 else if (normalizedMediaTypeForFiles == "ebook")
                 {
-                    builder.Where("\"EbookMonitored\" = @monitored", new { monitored = monitoredValue });
+                    builder.Where($"\"{tableName}\".\"EbookMonitored\" = @monitored", new { monitored = monitoredValue });
                 }
                 else
                 {
-                    builder.Where("((\"MediaType\" = @audiobookMediaType AND \"AudiobookMonitored\" = @monitored) OR (\"MediaType\" = @ebookMediaType AND \"EbookMonitored\" = @monitored))",
+                    builder.Where($"((\"{tableName}\".\"MediaType\" = @audiobookMediaType AND \"{tableName}\".\"AudiobookMonitored\" = @monitored) OR (\"{tableName}\".\"MediaType\" = @ebookMediaType AND \"{tableName}\".\"EbookMonitored\" = @monitored))",
                         new
                         {
                             audiobookMediaType = (int)BookMediaType.Audiobook,
@@ -1252,7 +1261,7 @@ namespace NzbDrone.Core.Books
         // The book index filters plus its ORDER BY; shared by the paged list and the full sorted list.
         private SqlBuilder CreateSortedBooksBuilder(string sortKey, string sortDirection, bool includeUnmonitored, string mediaType, bool? downloaded, bool? monitored, bool? missing, bool? wanted)
         {
-            var allowedSortKeys = new HashSet<string> { "cleantitle", "title", "authortitle", "releasedate", "added", "id", "sizeondisk" };
+            var allowedSortKeys = new HashSet<string> { "cleantitle", "title", "authortitle", TalearrAuthorSeriesSort.SortKey, "releasedate", "added", "id", "sizeondisk" };
             if (string.IsNullOrWhiteSpace(sortKey) || !allowedSortKeys.Contains(sortKey.ToLowerInvariant()))
             {
                 sortKey = "title";
@@ -1266,6 +1275,7 @@ namespace NzbDrone.Core.Books
                 ["cleantitle"] = $"LOWER(COALESCE(\"{tableName}\".\"CleanTitle\", \"{tableName}\".\"Title\", ''))",
                 ["title"] = $"LOWER(COALESCE(\"{tableName}\".\"CleanTitle\", \"{tableName}\".\"Title\", ''))",
                 ["authortitle"] = "LOWER(\"Authors\".\"Name\")",
+                [TalearrAuthorSeriesSort.SortKey] = "LOWER(\"Authors\".\"Name\")",
                 ["releasedate"] = $"\"{tableName}\".\"ReleaseDate\"",
                 ["added"] = $"\"{tableName}\".\"Added\"",
                 ["id"] = $"\"{tableName}\".\"Id\"",
@@ -1286,6 +1296,11 @@ namespace NzbDrone.Core.Books
             {
                 builder.InnerJoin($"\"Authors\" ON \"Authors\".\"Id\" = \"{tableName}\".\"AuthorId\"");
                 builder.OrderBy($"{sortColumn} {sortDirection}, LOWER(COALESCE(\"{tableName}\".\"CleanTitle\", \"{tableName}\".\"Title\", '')) {sortDirection}, \"{tableName}\".\"Id\" {sortDirection}");
+            }
+            else if (normalizedSortKey == TalearrAuthorSeriesSort.SortKey)
+            {
+                builder.InnerJoin($"\"Authors\" ON \"Authors\".\"Id\" = \"{tableName}\".\"AuthorId\"");
+                builder.OrderBy(TalearrAuthorSeriesSort.OrderBySql("\"Authors\"", $"\"{tableName}\"", sortDirection, _database.DatabaseType));
             }
             else if (normalizedSortKey == "id")
             {

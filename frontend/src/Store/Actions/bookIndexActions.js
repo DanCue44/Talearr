@@ -3,6 +3,7 @@ import { batchActions } from 'redux-batched-actions';
 import { filterBuilderTypes, filterBuilderValueTypes, filterTypePredicates, sortDirections } from 'Helpers/Props';
 import { createThunk, handleThunks } from 'Store/thunks';
 import sortByName from 'Utilities/Array/sortByName';
+import getAuthorSeriesSortValue from 'Utilities/Book/getAuthorSeriesSortValue';
 import createAjaxRequest from 'Utilities/createAjaxRequest';
 import translate from 'Utilities/String/translate';
 import { set, updateItem } from './baseActions';
@@ -176,6 +177,8 @@ export const defaultState = {
     authorName: function(item) {
       return item.author.sortName;
     },
+
+    authorSeries: getAuthorSeriesSortValue,
 
     narrator: function(item) {
       return item.narrator || 'zzz'; // Put empty/null narrators at the end
