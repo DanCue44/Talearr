@@ -34,8 +34,15 @@ export function describeRule(rule) {
 }
 
 export function skipText(entry, allowBundles) {
+  // Nothing is skipped when the files are there already (#40).
+  const inLibrary = [entry.audiobook, entry.ebook].filter((state) => state && state.bookId);
+
+  if (inLibrary.length && inLibrary.every((state) => state.hasFiles)) {
+    return null;
+  }
+
   if (entry.skipReason === 'bundle') {
-    return allowBundles ? null : 'Bundle: skipped while the grab policy does not allow bundles';
+    return allowBundles ? null : 'Box set or collection: series monitoring skips it while Allow bundles is off';
   }
 
   if (entry.skipReason === 'extra') {

@@ -190,7 +190,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         // A Novel"). Books whose titles are the same work title (TalearrTitleNormalizer.NormalizeFull)
         // become one book: the most read one is kept, the others' editions and series links are
         // added to it, and their ids become aliases so local rows made from them still match.
-        // Compilations are never folded.
+        // Compilations are never folded, but for FoldCompilationCopies.
         internal static List<HardcoverBookRecord> FoldTitleVariants(IEnumerable<HardcoverBookRecord> records,
                                                                     Dictionary<int, List<int>> aliasesByCanonical,
                                                                     IReadOnlyDictionary<int, HardcoverSeriesRecord> series = null,
@@ -229,6 +229,7 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                 }
             }
 
+            FoldCompilationCopies(groups, order);
             FoldSeriesSubtitles(groups, order);
             FoldListingCopies(groups, order, series, duplicates);
 
@@ -292,6 +293,59 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             }
 
             return result;
+        }
+
+        // Talearr #40: Hardcover marks a novel made of novellas as a compilation ("The End of All
+        // Things", Old Man's War 6) and can have a stray audiobook copy of it that is not marked, at
+        // the same place of the series. Same title and same single place: one book, and not a box
+        // set, as the copy says.
+        private static void FoldCompilationCopies(Dictionary<string, List<HardcoverBookRecord>> groups, List<string> order)
+        {
+            foreach (var key in order.Where(k => k.StartsWith("#", StringComparison.Ordinal)).ToList())
+            {
+                var record = groups[key][0];
+                if (!record.Compilation || string.IsNullOrWhiteSpace(record.Title) ||
+                    !groups.TryGetValue(TalearrTitleNormalizer.NormalizeFull(record.Title), out var target))
+                {
+                    continue;
+                }
+
+                var places = target
+                    .SelectMany(r => r.Series ?? new List<HardcoverBookSeriesRecord>())
+                    .Where(s => s != null && !s.Compilation && s.Position.HasValue)
+                    .Select(s => (s.SeriesId, s.Position.Value))
+                    .ToHashSet();
+
+                bool Shared(HardcoverBookSeriesRecord link)
+                {
+                    return link != null && link.Position.HasValue && IsSinglePlace(link.Details) &&
+                           places.Contains((link.SeriesId, link.Position.Value));
+                }
+
+                if (!(record.Series ?? new List<HardcoverBookSeriesRecord>()).Any(Shared))
+                {
+                    continue;
+                }
+
+                var book = record.CopyForFold();
+                book.Compilation = false;
+                book.Series = book.Series
+                    .Select(s => !Shared(s)
+                        ? s
+                        : new HardcoverBookSeriesRecord { SeriesId = s.SeriesId, Position = s.Position, Details = s.Details, Featured = s.Featured })
+                    .ToList();
+
+                target.Add(book);
+                groups.Remove(key);
+                order.Remove(key);
+            }
+        }
+
+        // "6" or nothing, not "1-3".
+        private static bool IsSinglePlace(string details)
+        {
+            return string.IsNullOrWhiteSpace(details) ||
+                   decimal.TryParse(details.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out _);
         }
 
         // Talearr: a subtitle that names the series is not a generic one, so "Rise of the Crimson

@@ -37,7 +37,9 @@ What it does not do:
   every book as it is.
 - **Box sets and omnibus editions** (`1-3`, `1-6`, "Box Set", omnibus books) are skipped unless
   Settings > Indexers > Grab policy > Allow bundles is on, so the series does not grab bundles
-  your grab policy would refuse anyway.
+  your grab policy would refuse anyway. A novel the metadata marks as a collection because it
+  first came out in parts, such as The Human Division, is a book of the series when no other book
+  holds its place.
 - **Novellas and extras** (entries the metadata does not count as main books, or fractional
   positions such as 2.5) are skipped unless **Include novellas and extras** is ticked.
 - **Additional recordings** (a second narrator, the abridged reading; see

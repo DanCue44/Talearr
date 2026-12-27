@@ -9,6 +9,7 @@ using NzbDrone.Core.Books;
 using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Messaging.Commands;
+using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Talearr.GrabPolicy;
 
 namespace NzbDrone.Core.Talearr.Recordings
@@ -714,7 +715,7 @@ namespace NzbDrone.Core.Talearr.Recordings
                 info.Files = new RecordingFilesInfo
                 {
                     Count = files.Count,
-                    Quality = first.Quality?.Quality?.Name,
+                    Quality = FileTypeName(first),
                     Codec = first.MediaInfo?.AudioFormat,
                     BitrateKbps = first.MediaInfo?.AudioBitrate > 0 ? first.MediaInfo.AudioBitrate : null,
                     SizeBytes = files.Sum(f => f.Size),
@@ -725,6 +726,16 @@ namespace NzbDrone.Core.Talearr.Recordings
             }
 
             return info;
+        }
+
+        // Talearr #38: the MP3 quality stands for every lossy audio type but M4B, so an M4A file is
+        // named by its own type here.
+        internal static string FileTypeName(BookFile file)
+        {
+            var quality = file.Quality?.Quality;
+            var extension = Path.GetExtension(file.Path ?? string.Empty).TrimStart('.');
+
+            return quality == Quality.MP3 && extension.Length > 0 ? extension.ToUpperInvariant() : quality?.Name;
         }
 
         private void FillEditionFacts(RecordingEditionInfo info, Context context, Edition edition, AbridgedResolution abridged)

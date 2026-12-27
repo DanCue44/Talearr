@@ -51,6 +51,7 @@ function BookFileEditorRow(props) {
       >
         <BookQuality
           quality={quality}
+          path={path}
           isCutoffNotMet={qualityCutoffNotMet}
         />
       </TableRowCell>

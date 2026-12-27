@@ -233,6 +233,49 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
             Assert.That(folded.Count, Is.EqualTo(2));
         }
 
+        private static HardcoverBookRecord EndOfAllThings(string details)
+        {
+            var novel = InSeries(Book(1, "The End of All Things", 700, 11), 9, 6);
+            novel.Compilation = true;
+            novel.Series[0].Compilation = true;
+            novel.Series[0].Details = details;
+            return novel;
+        }
+
+        // Talearr #40: Old Man's War 6 on Hardcover.
+        [Test]
+        public void a_compilation_and_its_unmarked_copy_at_the_same_place_are_one_book()
+        {
+            var novel = EndOfAllThings("6");
+            var aliases = new Dictionary<int, List<int>>();
+            var folded = TalearrHardcoverMapper.FoldTitleVariants(new[]
+            {
+                novel,
+                InSeries(Book(2, "The End of All Things", 29, 21), 9, 6)
+            }, aliases);
+
+            var book = folded.Single();
+            Assert.That(book.Id, Is.EqualTo(1));
+            Assert.That(book.Compilation, Is.False);
+            Assert.That(book.Series.Any(s => s.Compilation), Is.False);
+            Assert.That(book.Editions.Select(e => e.Id), Is.EquivalentTo(new[] { 11, 21 }));
+            Assert.That(aliases[1], Is.EqualTo(new[] { 2 }));
+            Assert.That(novel.Compilation && novel.Series[0].Compilation, Is.True, "the cached record is unchanged");
+        }
+
+        [TestCase("6-7", 6)]
+        [TestCase("6", 5)]
+        public void a_compilation_of_several_places_or_at_another_place_stays_apart(string details, int copyPlace)
+        {
+            var folded = TalearrHardcoverMapper.FoldTitleVariants(new[]
+            {
+                EndOfAllThings(details),
+                InSeries(Book(2, "The End of All Things", 29, 21), 9, copyPlace)
+            }, new Dictionary<int, List<int>>());
+
+            Assert.That(folded.Count, Is.EqualTo(2));
+        }
+
         [TestCase("Nauczyciele", true)]
         [TestCase("Idealny syn", true)]
         [TestCase("Menajera", true)]

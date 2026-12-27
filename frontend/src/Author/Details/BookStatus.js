@@ -65,6 +65,7 @@ function BookStatus(props) {
           title={quality.quality.name}
           size={bookFile.size}
           quality={quality}
+          path={bookFile.path}
           isMonitored={monitored}
           isCutoffNotMet={bookFile.qualityCutoffNotMet}
         />

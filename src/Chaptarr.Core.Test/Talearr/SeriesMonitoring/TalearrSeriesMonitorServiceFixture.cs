@@ -226,6 +226,30 @@ namespace Chaptarr.Core.Test.Talearr.SeriesMonitoring
             Assert.That(_books[3500].AudiobookMonitored, Is.True);
         }
 
+        // Talearr #40: "The Human Division" is made of episodes, so Hardcover marks it as a
+        // compilation, but it is book 5 of its series.
+        [Test]
+        public void an_omnibus_with_a_place_of_its_own_is_a_book_of_the_series()
+        {
+            AddWork("hc:5", "The Human Division", "4", 3600, 3601, omnibus: true);
+
+            var detail = _service.SetRule(AudioSeries, new TalearrSeriesRuleRequest { Audiobook = true });
+
+            Assert.That(detail.Entries.Single(e => e.Position == "4").SkipReason, Is.Null);
+            Assert.That(_books[3600].AudiobookMonitored, Is.True);
+        }
+
+        [Test]
+        public void an_omnibus_at_the_place_of_another_book_is_a_bundle()
+        {
+            AddWork("hc:6", "Theodore Boone: Case Files", "1", 3600, 3601, omnibus: true);
+
+            var detail = _service.SetRule(AudioSeries, new TalearrSeriesRuleRequest { Audiobook = true });
+
+            Assert.That(detail.Entries.Single(e => e.BaseBookId == "hc:6").SkipReason, Is.EqualTo("bundle"));
+            Assert.That(_books[3600].AudiobookMonitored, Is.False);
+        }
+
         [Test]
         public void ebooks_of_a_paused_author_are_monitored_but_not_searched()
         {

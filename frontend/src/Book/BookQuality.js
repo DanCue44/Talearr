@@ -3,6 +3,7 @@ import React from 'react';
 import Label from 'Components/Label';
 import { kinds } from 'Helpers/Props';
 import formatBytes from 'Utilities/Number/formatBytes';
+import getFileTypeName from 'Utilities/Quality/getFileTypeName';
 import translate from 'Utilities/String/translate';
 
 function getTooltip(title, quality, size, isMonitored, isCutoffNotMet) {
@@ -64,6 +65,7 @@ function BookQuality(props) {
     className,
     title,
     quality,
+    path,
     size,
     isMonitored,
     isCutoffNotMet,
@@ -88,7 +90,7 @@ function BookQuality(props) {
         kind={kind}
         title={getTooltip(title, quality, size, isMonitored, isCutoffNotMet)}
       >
-        {quality.quality.name}
+        {getFileTypeName(quality.quality.name, path)}
       </Label>{revisionLabel(className, quality, showRevision)}
     </span>
   );
@@ -98,6 +100,7 @@ BookQuality.propTypes = {
   className: PropTypes.string,
   title: PropTypes.string,
   quality: PropTypes.object.isRequired,
+  path: PropTypes.string,
   size: PropTypes.number,
   isMonitored: PropTypes.bool,
   isCutoffNotMet: PropTypes.bool,

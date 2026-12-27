@@ -2,6 +2,13 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## Unreleased
+
+### Fixed
+- The Series page no longer lists a novel twice when Hardcover has a second copy of it next to one marked as a collection, such as The End of All Things (#40).
+- A novel that first came out in parts, such as The Human Division, is a normal book of its series and no longer skipped as a box set. Books you already have no longer show a note about being skipped (#40).
+- M4A and other audio files are labeled with their own type instead of MP3 (#38).
+
 ## 0.18.94 - 2026-12-25
 
 ### Added

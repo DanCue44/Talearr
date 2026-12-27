@@ -254,6 +254,20 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                    TalearrBundleDetector.LooksLikeBundleTitle(book?.Title);
         }
 
+        // Talearr #40: a novel made of novellas is marked as an omnibus by the metadata ("The Human
+        // Division", Old Man's War 5) but is a book of the series: it has one whole place to
+        // itself. A box set names several places, says so in its title, or shares the place of the
+        // first book it holds.
+        public static bool IsOwnPlace(Book book, string position, IEnumerable<string> otherPositions)
+        {
+            var sort = SortPositionOf(position);
+
+            return sort.HasValue && sort.Value == decimal.Truncate(sort.Value) &&
+                   !RangePositionRegex.IsMatch(position) &&
+                   !TalearrBundleDetector.LooksLikeBundleTitle(book?.Title) &&
+                   !(otherPositions ?? Enumerable.Empty<string>()).Any(p => SortPositionOf(p) == sort);
+        }
+
         public static bool IsExtraEntry(bool isPrimary, string position)
         {
             if (!isPrimary)
@@ -732,15 +746,21 @@ namespace NzbDrone.Core.Talearr.SeriesMonitoring
                 ? BooksWithFiles(workRows.Values.SelectMany(w => w.Rows).Select(b => b.Id).Distinct().ToList())
                 : new HashSet<int>();
 
+            var positions = workRows.ToDictionary(
+                w => w.Key,
+                w => w.Value.Links.Select(l => l.Position).FirstOrDefault(p => !string.IsNullOrWhiteSpace(p)),
+                StringComparer.OrdinalIgnoreCase);
+
             foreach (var (workKey, (workLinks, rowsOfWork)) in workRows)
             {
                 var display = rowsOfWork.FirstOrDefault(b => b.MediaType == BookMediaType.Ebook && !TalearrRecordingGroupService.IsCopySlug(b.TitleSlug)) ??
                               rowsOfWork.FirstOrDefault(b => !TalearrRecordingGroupService.IsCopySlug(b.TitleSlug)) ??
                               linkedBooks[workLinks.First().BookId];
 
-                var position = workLinks.Select(l => l.Position).FirstOrDefault(p => !string.IsNullOrWhiteSpace(p));
+                var position = positions[workKey];
                 var isPrimary = workLinks.Any(l => l.IsPrimary);
-                var isBundle = IsBundleEntry(display, position) || rowsOfWork.Any(b => b.IsOmnibus);
+                var isBundle = (IsBundleEntry(display, position) || rowsOfWork.Any(b => b.IsOmnibus)) &&
+                               !IsOwnPlace(display, position, positions.Where(p => p.Key != workKey).Select(p => p.Value));
                 var isExtra = IsExtraEntry(isPrimary, position);
 
                 var entry = new TalearrSeriesEntry

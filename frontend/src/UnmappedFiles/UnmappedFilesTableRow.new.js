@@ -175,6 +175,7 @@ class UnmappedFilesTableRow extends Component {
                 >
                   <BookQuality
                     quality={quality}
+                    path={path}
                   />
                 </VirtualTableRowCell>
               );
