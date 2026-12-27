@@ -2,6 +2,17 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.96 - 2026-12-27
+
+### Added
+- An Author, Series sort for the Books page: each author's series by name with the books in reading order, then the books that are in no series (#37).
+
+### Fixed
+- After an update, a page that was still open now says so and offers to reload. Before, it kept running the old version until you refreshed it yourself. This works for updates after this one (#38, #40).
+- Sorting the Books posters by Author, Title works with every filter. With some, such as Monitored or Missing, the list failed to load.
+- With an author sort, the letters on the right of the Books page jump to the right author in the Overview and Table views.
+- New look, light theme: the text in the View, Sort and Filter menus is readable.
+
 ## 0.18.95 - 2026-12-26
 
 ### Fixed
