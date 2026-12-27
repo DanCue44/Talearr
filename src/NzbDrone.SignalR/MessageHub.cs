@@ -63,7 +63,10 @@ namespace NzbDrone.SignalR
                 Name = "version",
                 Body = new
                 {
-                    Version = BuildInfo.Version.ToString()
+                    Version = BuildInfo.Version.ToString(),
+
+                    // Talearr: the version above is Chaptarr's and stays the same between our releases
+                    TalearrVersion = BuildInfo.TalearrVersion
                 }
             };
 

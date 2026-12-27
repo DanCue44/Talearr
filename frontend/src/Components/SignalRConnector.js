@@ -431,9 +431,9 @@ class SignalRConnector extends Component {
       return;
     }
 
-    const version = body.version;
+    const { version, talearrVersion } = body;
 
-    this.props.dispatchSetVersion({ version });
+    this.props.dispatchSetVersion({ version, talearrVersion });
   };
 
   handleWantedCutoff = (body) => {

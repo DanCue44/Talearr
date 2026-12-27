@@ -91,6 +91,7 @@ export const defaultState = {
   },
   importTracker: getDefaultImportTracker(),
   version: window.Chaptarr.version,
+  talearrVersion: window.Chaptarr.talearrVersion,
   isUpdated: false,
   isConnected: true,
   isReconnecting: false,
@@ -272,6 +273,12 @@ export const reducers = createHandleActions({
       if (!state.prevVersion) {
         newState.prevVersion = state.version;
       }
+      newState.isUpdated = true;
+    }
+
+    // Talearr: our own version changes with every release, Chaptarr's only when we take in a newer one
+    if (payload.talearrVersion && state.talearrVersion !== payload.talearrVersion) {
+      newState.talearrVersion = payload.talearrVersion;
       newState.isUpdated = true;
     }
 
