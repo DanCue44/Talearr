@@ -2,6 +2,11 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.98 - 2026-12-28
+
+### Fixed
+- Authors and books found with an Audible search can be added when Audible gives no id for the author, as with Matt Fitton on Doctor Who - The 10th Doctor Adventures. Before, this failed with "Invalid provider ID format" (#41). Talearr now finds the author on Hardcover by name, so it needs a Hardcover token.
+
 ## 0.18.97 - 2026-12-27
 
 ### Changed
