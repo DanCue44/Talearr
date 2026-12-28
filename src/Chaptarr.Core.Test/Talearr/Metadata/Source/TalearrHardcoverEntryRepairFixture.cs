@@ -272,6 +272,8 @@ namespace Chaptarr.Core.Test.Talearr.Metadata.Source
                     .ToDictionary(a => a.AuthorId);
             }
 
+            public List<HardcoverAuthorSignature> FindAuthorsByNames(IReadOnlyCollection<string> names) => new List<HardcoverAuthorSignature>();
+
             public List<HardcoverAuthorSignature> FindAuthorsByName(string name)
             {
                 Requests++;

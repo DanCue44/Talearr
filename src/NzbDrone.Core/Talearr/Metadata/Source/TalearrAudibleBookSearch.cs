@@ -30,6 +30,10 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         // an alias, or the same name with or without middle names), or null when there is none or
         // more than one. Only HardcoverAuthorId and AuthorName are set.
         TalearrAudibleSearchHit FindLibraryAuthor(IEnumerable<string> audibleAuthorNames);
+
+        // The Hardcover authors with these names, by the name asked for. A name with no author, or
+        // with several of a similar size, is left out. Empty without a Hardcover token or answer.
+        Dictionary<string, TalearrAudibleSearchHit> FindHardcoverAuthors(IEnumerable<string> audibleAuthorNames);
     }
 
     // Talearr: the Audible part of the add search while Talearr's metadata source is on. Hardcover
@@ -43,17 +47,20 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         private readonly ITalearrAudibleClient _client;
         private readonly ITalearrRecordingsSettingsService _recordingsSettings;
         private readonly IAuthorService _authorService;
+        private readonly ITalearrHardcoverMetadataClient _hardcover;
         private readonly Logger _logger;
 
         public TalearrAudibleBookSearch(ITalearrAudibleClient client,
                                         ITalearrRecordingsSettingsService recordingsSettings,
                                         IAuthorService authorService,
-                                        Logger logger)
+                                        Logger logger,
+                                        ITalearrHardcoverMetadataClient hardcover = null)
         {
             _client = client;
             _recordingsSettings = recordingsSettings;
             _authorService = authorService;
             _logger = logger;
+            _hardcover = hardcover;
         }
 
         public List<TalearrAudibleSearchHit> Search(string term, IReadOnlyCollection<object> hardcoverResults)
@@ -103,6 +110,39 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
             }
 
             return Hit(new AudibleCatalogItem { Authors = names }, null, KnownAuthors(Array.Empty<object>()));
+        }
+
+        public Dictionary<string, TalearrAudibleSearchHit> FindHardcoverAuthors(IEnumerable<string> audibleAuthorNames)
+        {
+            var found = new Dictionary<string, TalearrAudibleSearchHit>(StringComparer.OrdinalIgnoreCase);
+            var names = (audibleAuthorNames ?? Array.Empty<string>())
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (names.Count == 0 || _hardcover?.IsConfigured != true)
+            {
+                return found;
+            }
+
+            try
+            {
+                var candidates = _hardcover.FindAuthorsByNames(names) ?? new List<HardcoverAuthorSignature>();
+                foreach (var name in names)
+                {
+                    var author = TalearrHardcoverAuthorEntry.PickProperEntry(name, null, candidates);
+                    if (author != null)
+                    {
+                        found[name] = new TalearrAudibleSearchHit { HardcoverAuthorId = $"hc:{author.AuthorId}", AuthorName = author.Name };
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "[TALEARR-AUDIBLE] Unable to look up {0} Audible authors on Hardcover", names.Count);
+            }
+
+            return found;
         }
 
         private static TalearrAudibleSearchHit Hit(AudibleCatalogItem lead, string title, Dictionary<string, (string Id, string Name)> authors)

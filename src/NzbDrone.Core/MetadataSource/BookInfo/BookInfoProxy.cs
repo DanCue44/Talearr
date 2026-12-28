@@ -2644,7 +2644,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                             var book = MapAudibleCatalogBookToDomain(bookInfo);
                             if (book != null)
                             {
-                                return BuildAudibleCatalogSearchResults(AttachLibraryAuthors(new List<Book> { book }));
+                                return BuildAudibleCatalogSearchResults(AttachHardcoverAuthors(AttachLibraryAuthors(new List<Book> { book })));
                             }
                         }
 
@@ -2663,7 +2663,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                             .Where(b => b != null)
                             .ToList();
 
-                        return BuildAudibleCatalogSearchResults(AttachLibraryAuthors(audibleBooks));
+                        return BuildAudibleCatalogSearchResults(AttachHardcoverAuthors(AttachLibraryAuthors(audibleBooks)));
                     }
 
                     return new List<object>();
@@ -2853,6 +2853,34 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 if (hit != null)
                 {
                     _logger.Debug("[BookInfoProxy] Audible lists '{0}' without a Hardcover author; using library author {1} ({2})", book.Title, hit.AuthorName, hit.HardcoverAuthorId);
+                    SetHardcoverAuthor(author, hit);
+                }
+            }
+
+            return books;
+        }
+
+        // Talearr #41: Audible often names an author without an id (Matt Fitton on The 10th Doctor
+        // Adventures), so neither the author nor the book could be added. Such an author is looked
+        // up on Hardcover by name. Talearr's own metadata source reads Hardcover authors only, so
+        // while it is on that goes for authors with an Audible id too.
+        private List<Book> AttachHardcoverAuthors(List<Book> books)
+        {
+            if (_talearrAudibleSearch == null || books == null)
+            {
+                return books;
+            }
+
+            var without = books.Select(b => b?.Author).Where(a => a != null && string.IsNullOrWhiteSpace(a.HardcoverAuthorId)).ToList();
+            var found = _talearrAudibleSearch.FindHardcoverAuthors(without
+                .Where(a => TalearrSourceActive || string.IsNullOrWhiteSpace(a.AudnexusAuthorId))
+                .Select(a => a.Name));
+
+            foreach (var author in without)
+            {
+                if (author.Name != null && found.TryGetValue(author.Name, out var hit))
+                {
+                    _logger.Debug("[BookInfoProxy] Audible author '{0}' is Hardcover author {1} ({2})", author.Name, hit.AuthorName, hit.HardcoverAuthorId);
                     SetHardcoverAuthor(author, hit);
                 }
             }

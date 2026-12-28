@@ -68,6 +68,9 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         // the proper entry when Hardcover lists an author twice). One request, at most 10 rows.
         List<HardcoverAuthorSignature> FindAuthorsByName(string name);
 
+        // The same for several names in one request. At most 100 rows.
+        List<HardcoverAuthorSignature> FindAuthorsByNames(IReadOnlyCollection<string> names);
+
         // The authors credited on a book (primary roles first), for single-book lookups. Null
         // when Hardcover has no such book; a deduped book answers for its canonical book.
         HardcoverBookAuthors GetBookAuthors(int hardcoverBookId);
@@ -123,6 +126,16 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
         internal const string AuthorsByNameQuery = @"
             query TalearrAuthorsByName($name: String!, $slug: String!) {
                 authors(where: { _or: [{ name: { _eq: $name } }, { slug: { _eq: $slug } }] }, limit: 10) {
+                    id
+                    name
+                    books_count
+                    updated_at
+                }
+            }";
+
+        internal const string AuthorsByNamesQuery = @"
+            query TalearrAuthorsByNames($names: [String!]!, $slugs: [String!]!) {
+                authors(where: { _or: [{ name: { _in: $names } }, { slug: { _in: $slugs } }] }, order_by: { books_count: desc }, limit: 100) {
                     id
                     name
                     books_count
@@ -405,7 +418,30 @@ namespace NzbDrone.Core.Talearr.Metadata.Source
                 return new List<HardcoverAuthorSignature>();
             }
 
-            return Query(AuthorsByNameQuery, new { name = trimmed, slug }, "authors")
+            return Signatures(Query(AuthorsByNameQuery, new { name = trimmed, slug }, "authors"));
+        }
+
+        public List<HardcoverAuthorSignature> FindAuthorsByNames(IReadOnlyCollection<string> names)
+        {
+            RequireToken();
+
+            var wanted = (names ?? Array.Empty<string>())
+                .Select(n => (Name: (n ?? string.Empty).Trim(), Slug: TalearrHardcoverAuthorEntry.Slug(n)))
+                .Where(n => n.Name.Length > 0 && n.Slug.Length > 0)
+                .ToList();
+
+            if (wanted.Count == 0)
+            {
+                return new List<HardcoverAuthorSignature>();
+            }
+
+            var args = new { names = wanted.Select(n => n.Name).Distinct().ToArray(), slugs = wanted.Select(n => n.Slug).Distinct().ToArray() };
+            return Signatures(Query(AuthorsByNamesQuery, args, "authors"));
+        }
+
+        private static List<HardcoverAuthorSignature> Signatures(IEnumerable<JToken> rows)
+        {
+            return rows
                 .Select(row => new HardcoverAuthorSignature
                 {
                     AuthorId = row.Value<int?>("id") ?? 0,
