@@ -115,7 +115,18 @@ export const actionHandlers = handleThunks({
 
     // Check if already in flight
     if (inflightRequests.has(requestKey)) {
-      return inflightRequests.get(requestKey);
+      const inflight = inflightRequests.get(requestKey);
+
+      // Switching views away and back resets the query while its request still runs. Without
+      // its loading state the response would be ignored and the view would never fill.
+      if (inflight.state() === 'pending') {
+        dispatch({
+          type: FETCH_BOOK_BUCKETS_REQUEST,
+          payload: { queryKey, requestId: requestKey }
+        });
+      }
+
+      return inflight;
     }
 
     // Abort any previous request for this key
@@ -201,7 +212,16 @@ export const actionHandlers = handleThunks({
 
     // Check if already in flight
     if (inflightRequests.has(requestKey)) {
-      return inflightRequests.get(requestKey);
+      const inflight = inflightRequests.get(requestKey);
+
+      if (inflight.state() === 'pending') {
+        dispatch({
+          type: FETCH_BOOKS_PAGE_REQUEST,
+          payload: { queryKey, pageIndex, requestId: requestKey }
+        });
+      }
+
+      return inflight;
     }
 
     // Abort any previous request for this key
