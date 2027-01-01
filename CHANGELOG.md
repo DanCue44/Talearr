@@ -2,6 +2,12 @@
 
 Notable changes to Talearr are listed here, newest first. Talearr's version number is its own and is separate from the Chaptarr version it is based on.
 
+## 0.18.99 - 2027-01-01
+
+### Fixed
+- A series on an author page no longer loses books when the metadata leaves some of them out, for example after an import. Every book is now listed under the series it names, and a library that already lost some gets them back at each author's next refresh (#42).
+- The poster view of the Books page no longer stays on the spinner after switching quickly between All, Audiobooks and Ebooks (#42).
+
 ## 0.18.98 - 2026-12-28
 
 ### Fixed
