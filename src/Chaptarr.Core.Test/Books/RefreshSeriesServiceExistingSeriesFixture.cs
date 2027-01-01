@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Data;
 using System.Linq;
 using System.Reflection;
+using Chaptarr.Core.Test.Talearr.Recordings;
 using NLog;
 using NUnit.Framework;
 using NzbDrone.Core.Books;
+using NzbDrone.Core.Talearr.BookEdits;
 using NzbDrone.Core.Datastore;
 
 namespace Chaptarr.Core.Test.Books
@@ -24,6 +26,11 @@ namespace Chaptarr.Core.Test.Books
                     args[0] is int authorId)
                 {
                     return Books.Where(b => b.AuthorId == authorId).ToList();
+                }
+
+                if (targetMethod?.Name == nameof(IBookService.GetBooks))
+                {
+                    return Books.Where(b => ((IEnumerable<int>)args[0]).Contains(b.Id)).ToList();
                 }
 
                 if (targetMethod?.Name == nameof(IBookService.FindByProviderId) &&
@@ -1157,6 +1164,45 @@ namespace Chaptarr.Core.Test.Books
 
             Assert.That(series.DeletedIds, Is.Empty);
             Assert.That(sut.DeleteCalls, Is.Zero);
+        }
+
+        // Talearr #42: the metadata lists one of the author's three books, and not the second series.
+        [Test]
+        public void a_refresh_with_a_short_member_list_keeps_every_named_book_grouped()
+        {
+            static Book Named(int id, string series, string position) => new Book
+            {
+                Id = id, AuthorId = 1, Title = $"Book {id}", MediaType = BookMediaType.Audiobook, HardcoverBookId = $"hc:{id}", BaseBookId = $"hc:{id}", SeriesName = series, SeriesPosition = position
+            };
+
+            var books = new List<Book> { Named(1, "The Iron Druid Chronicles", "0.4"), Named(2, "The Iron Druid Chronicles", "1"), Named(3, "Oberon's Meaty Mysteries", "1") };
+            var druid = new Series { Id = 7, Title = "The Iron Druid Chronicles", HardcoverSeriesId = "hc:70", MediaType = BookMediaType.Audiobook };
+            var oberon = new Series { Id = 8, Title = "Oberon's Meaty Mysteries", HardcoverSeriesId = "hc:80", MediaType = BookMediaType.Audiobook };
+            var (_, series, links) = CreateTalearr(books, druid, oberon);
+            links.SetLinks(druid.Id, LinkTo(druid, books[0], 0), LinkTo(druid, books[1], 1));
+            links.SetLinks(oberon.Id, LinkTo(oberon, books[2], 1));
+
+            var bookService = DispatchProxy.Create<IBookService, BookServiceProxy>();
+            ((BookServiceProxy)(object)bookService).Books = books;
+            var logger = LogManager.GetCurrentClassLogger();
+            using var folder = new TalearrTestFolder();
+            var edits = new TalearrBookEditService(new TalearrBookEditStore(folder.CreateDatabase(), logger), new TalearrBookEditLibrary(bookService, null, series, links), logger);
+            var sut = new RefreshSeriesService(bookService, series, links, new RefreshSeriesBookLinkService(links, logger), logger, edits);
+
+            for (var i = 0; i < 2; i++)
+            {
+                var remote = CreateRemoteSeries("The Iron Druid Chronicles", null, BookMediaType.Audiobook, books[0]);
+                remote.HardcoverSeriesId = "hc:70";
+                sut.RefreshSeriesInfo(1, new List<Series> { remote }, new Author { Id = 1 }, false, false, null);
+                edits.GroupNamedSeries(1);
+
+                var groups = series.SeriesByAuthor.ToDictionary(s => s.Title, s => links.GetLinksBySeries(s.Id).Select(l => l.BookId).ToArray());
+                Assert.That(groups.Keys, Is.EquivalentTo(new[] { druid.Title, oberon.Title }));
+                Assert.That(groups[druid.Title], Is.EquivalentTo(new[] { 1, 2 }));
+                Assert.That(groups[oberon.Title], Is.EqualTo(new[] { 3 }));
+            }
+
+            Assert.That(links.Deleted.Select(l => l.BookId), Is.EqualTo(new[] { 3 }), "only the series the metadata dropped was replaced, once");
         }
 
         [Test]

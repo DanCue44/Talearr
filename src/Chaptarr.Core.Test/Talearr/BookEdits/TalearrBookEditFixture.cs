@@ -8,6 +8,7 @@ using NUnit.Framework;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Talearr.BookEdits;
 using NzbDrone.Core.Talearr.Recordings;
+using NzbDrone.Core.Talearr.RemovedSeries;
 
 namespace Chaptarr.Core.Test.Talearr.BookEdits
 {
@@ -598,6 +599,105 @@ namespace Chaptarr.Core.Test.Talearr.BookEdits
 
             Assert.That(_store.GetAll(), Is.Empty);
             Assert.That(_audiobook.Title, Is.EqualTo("The Hollow Crwn"));
+        }
+
+        private Book AddNamed(int id, string series, string position)
+        {
+            var book = AddBook(id, BookMediaType.Audiobook, $"Book {id}");
+            book.BaseBookId = $"hc:{id}";
+            book.SeriesName = series;
+            book.SeriesPosition = position;
+            return book;
+        }
+
+        // Talearr #42: the Books tab names the series of every book, the Series tab listed one book.
+        [Test]
+        public void books_are_grouped_by_the_series_they_name()
+        {
+            var druid = _library.AddProviderSeries("The Iron Druid Chronicles", BookMediaType.Audiobook, "gr:1");
+            var novella = AddNamed(30, "The Iron Druid Chronicles", "0.4");
+            _library.Link(druid, novella, "0.4");
+            AddNamed(31, "The Iron Druid Chronicles", "1");
+            AddNamed(32, "Iron Druid Chronicles", "2");
+            AddNamed(33, "Oberon's Meaty Mysteries", "1");
+
+            _service.GroupNamedSeries(AuthorId);
+            _service.GroupNamedSeries(AuthorId);
+
+            var oberon = _library.Series.Single(s => s.Title == "Oberon's Meaty Mysteries");
+            Assert.That(_library.GetLinksBySeries(druid.Id).Select(l => (l.BookId, l.Position)), Is.EqualTo(new[] { (30, "0.4"), (31, "1"), (32, "2") }));
+            Assert.That(_library.GetLinksBySeries(oberon.Id).Select(l => l.BookId), Is.EqualTo(new[] { 33 }));
+            Assert.That(_service.IsUserSeries(oberon.Id), Is.True, "a refresh must not delete it");
+            Assert.That(_store.GetAll(), Is.Empty, "grouping is not an edit");
+        }
+
+        [Test]
+        public void the_metadata_series_takes_over_a_group_made_from_the_books()
+        {
+            var book = AddNamed(33, "Oberon's Meaty Mysteries", "1");
+            _service.GroupNamedSeries(AuthorId);
+
+            var provider = _library.AddProviderSeries("Oberon's Meaty Mysteries", BookMediaType.Audiobook, "gr:9");
+            _library.Link(provider, book, "1");
+            _service.GroupNamedSeries(AuthorId);
+
+            Assert.That(_library.Series, Is.EqualTo(new[] { provider }));
+            Assert.That(_library.GetLinks(book.Id).Select(l => l.SeriesId), Is.EqualTo(new[] { provider.Id }));
+        }
+
+        [Test]
+        public void a_group_follows_the_books_series_text()
+        {
+            var book = AddNamed(33, "Old Name", "1");
+            _service.GroupNamedSeries(AuthorId);
+
+            book.SeriesName = "New Name";
+            book.SeriesPosition = "2";
+            _service.GroupNamedSeries(AuthorId);
+
+            Assert.That(_library.Series.Select(s => s.Title), Is.EqualTo(new[] { "New Name" }));
+            Assert.That(_library.GetLinks(book.Id).Select(l => l.Position), Is.EqualTo(new[] { "2" }));
+        }
+
+        [Test]
+        public void grouping_leaves_edited_removed_and_otherwise_grouped_books_alone()
+        {
+            var saga = _library.AddProviderSeries("The Mistborn Saga", BookMediaType.Audiobook, "gr:1");
+            var spelled = AddNamed(40, "Mistborn", "1");
+            _library.Link(saga, spelled, "1");
+
+            _audiobook.SeriesName = "Crown Saga";
+            Save(_audiobook.Id, new TalearrBookEditChange { Series = new List<TalearrSeriesEntry>() });
+
+            var removedStore = new TalearrRemovedSeriesStore(_database, LogManager.GetLogger("TalearrTest"));
+            removedStore.Add(new TalearrRemovedSeriesEntry { AuthorId = AuthorId, Title = "Unwanted", ProviderIds = new List<string> { "gr:5" } });
+            AddNamed(41, "Unwanted", "1");
+
+            var service = new TalearrBookEditService(_store, _library, LogManager.GetLogger("TalearrTest"),
+                new TalearrRemovedSeriesService(removedStore, _library, LogManager.GetLogger("TalearrTest")));
+            service.GroupNamedSeries(AuthorId);
+
+            Assert.That(_library.Series, Is.EqualTo(new[] { saga }));
+            Assert.That(_library.Links.Select(l => l.BookId), Is.EqualTo(new[] { spelled.Id }));
+        }
+
+        [Test]
+        public void a_series_refresh_keeps_books_that_name_the_series_or_are_another_authors()
+        {
+            var druid = _library.AddProviderSeries("The Iron Druid Chronicles", BookMediaType.Audiobook, "gr:1");
+            var listed = _library.Link(druid, AddNamed(30, "The Iron Druid Chronicles", "0.4"), "0.4");
+            var named = _library.Link(druid, AddNamed(31, "The Iron Druid Chronicles", "1"), "1");
+            var moved = _library.Link(druid, AddNamed(32, "Another Series", "1"), "2");
+            var coAuthor = AddNamed(33, "Another Series", "1");
+            coAuthor.AuthorId = AuthorId + 1;
+            var others = _library.Link(druid, coAuthor, "7.5");
+
+            var deleted = new List<SeriesBookLink> { named, moved, others };
+            var upToDate = new List<SeriesBookLink> { listed };
+            _service.FilterSeriesLinks(druid, new List<SeriesBookLink>(), new List<SeriesBookLink>(), deleted, upToDate);
+
+            Assert.That(deleted, Is.EqualTo(new[] { moved }));
+            Assert.That(upToDate, Is.EqualTo(new[] { listed, named, others }));
         }
 
         [Test]

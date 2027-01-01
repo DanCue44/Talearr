@@ -21,12 +21,14 @@ namespace NzbDrone.Core.Talearr.RemovedSeries
 
         // Refresh hooks. No-ops when nothing is removed; they never throw.
         List<Series> FilterRemote(List<Series> remote);
+        bool IsRemoved(string title);
         void ReapplyAuthor(int authorId);
     }
 
     // Talearr #14: Remove series on an author page. The metadata keeps listing the series, so the
     // removal is kept in talearr.db by the series' provider ids and every refresh leaves it out.
-    // A series made in Edit book details has no provider id and is changed there instead.
+    // A series made from the books' own details has no provider id and is changed in Edit book
+    // details instead.
     public class TalearrRemovedSeriesService : ITalearrRemovedSeriesService
     {
         private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
@@ -69,7 +71,7 @@ namespace NzbDrone.Core.Talearr.RemovedSeries
                 return new TalearrRemoveSeriesResult
                 {
                     Status = TalearrRemoveSeriesStatus.NotFromMetadata,
-                    Message = "This series was made in Edit book details. Change the books' series there instead."
+                    Message = "This series does not come from the metadata. Change the books' series in Edit book details instead."
                 };
             }
 
@@ -156,6 +158,12 @@ namespace NzbDrone.Core.Talearr.RemovedSeries
                 _logger.Warn(ex, "Talearr: could not apply removed series");
                 return remote;
             }
+        }
+
+        public bool IsRemoved(string title)
+        {
+            var key = TalearrSourceGapFill.Normalize(title);
+            return key.Length > 0 && Snapshot().Any(e => TalearrSourceGapFill.Normalize(e.Title) == key);
         }
 
         public void ReapplyAuthor(int authorId)

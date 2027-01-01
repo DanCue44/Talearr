@@ -4,7 +4,9 @@ using System.Linq;
 using NLog;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Talearr.GrabPolicy;
+using NzbDrone.Core.Talearr.Metadata.Source;
 using NzbDrone.Core.Talearr.Recordings;
+using NzbDrone.Core.Talearr.RemovedSeries;
 
 namespace NzbDrone.Core.Talearr.BookEdits
 {
@@ -25,7 +27,8 @@ namespace NzbDrone.Core.Talearr.BookEdits
         // The same for the editions a book refresh is about to compare and write.
         List<Edition> ApplyToRemoteEditions(Book local, List<Edition> remoteEditions);
 
-        // Keeps a series refresh from adding, moving or removing links the user edited.
+        // Keeps a series refresh from adding, moving or removing links the user edited, and from
+        // removing books that still name the series or belong to another author.
         void FilterSeriesLinks(Series series, List<SeriesBookLink> added, List<SeriesBookLink> updated, List<SeriesBookLink> deleted, List<SeriesBookLink> upToDate);
 
         // A Series row Talearr created for an edit. Metadata refresh never deletes these.
@@ -34,6 +37,9 @@ namespace NzbDrone.Core.Talearr.BookEdits
         // Writes the edits back onto these rows when anything else changed them.
         void Reapply(IEnumerable<Book> rows);
         void ReapplyAuthor(int authorId);
+
+        // Links every book of the author that names a series (Books.SeriesName) to that series.
+        void GroupNamedSeries(int authorId);
     }
 
     // Talearr: "Edit book details". The title and series memberships of a work and the narrators
@@ -54,16 +60,18 @@ namespace NzbDrone.Core.Talearr.BookEdits
         private readonly ITalearrBookEditStore _store;
         private readonly ITalearrBookEditLibrary _library;
         private readonly Logger _logger;
+        private readonly ITalearrRemovedSeriesService _removedSeries;
         private readonly object _lock = new object();
 
         private EditSnapshot _cache;
         private DateTime _cachedAt;
 
-        public TalearrBookEditService(ITalearrBookEditStore store, ITalearrBookEditLibrary library, Logger logger)
+        public TalearrBookEditService(ITalearrBookEditStore store, ITalearrBookEditLibrary library, Logger logger, ITalearrRemovedSeriesService removedSeries = null)
         {
             _store = store;
             _library = library;
             _logger = logger;
+            _removedSeries = removedSeries;
         }
 
         public static string WorkKey(Book row)
@@ -426,6 +434,8 @@ namespace NzbDrone.Core.Talearr.BookEdits
             try
             {
                 var snapshot = Snapshot();
+                KeepNamedLinks(series, snapshot, added, updated, deleted, upToDate);
+
                 if (snapshot.SeriesByBookId.Count == 0)
                 {
                     return;
@@ -492,6 +502,36 @@ namespace NzbDrone.Core.Talearr.BookEdits
             }
         }
 
+        // Talearr #42: the metadata's member list of a series can miss books the library has, and it
+        // only ever covers the refreshed author's books. Neither is a reason to take a book out.
+        private void KeepNamedLinks(Series series, EditSnapshot snapshot, List<SeriesBookLink> added, List<SeriesBookLink> updated, List<SeriesBookLink> deleted, List<SeriesBookLink> upToDate)
+        {
+            if (deleted == null || deleted.Count == 0)
+            {
+                return;
+            }
+
+            var authorId = new[] { added, updated, upToDate }
+                .Where(links => links != null)
+                .SelectMany(links => links)
+                .Select(l => _library.GetBook(l.BookId)?.AuthorId)
+                .FirstOrDefault(id => id > 0);
+
+            foreach (var link in deleted.Where(l => l != null && !snapshot.SeriesByBookId.ContainsKey(l.BookId)).ToList())
+            {
+                var book = _library.GetBook(link.BookId);
+                var keep = book != null &&
+                           (SameSeriesName(book.SeriesName, series.Title) || (authorId.HasValue && book.AuthorId != authorId));
+
+                // A book moved to a narrator copy of the series leaves the series itself.
+                if (keep && _library.GetLinks(book.Id).All(IsOriginalLink))
+                {
+                    deleted.Remove(link);
+                    upToDate?.Add(link);
+                }
+            }
+        }
+
         public bool IsUserSeries(int seriesId)
         {
             try
@@ -553,6 +593,92 @@ namespace NzbDrone.Core.Talearr.BookEdits
             catch (Exception ex)
             {
                 _logger.Warn(ex, "Talearr: could not apply edited book details for author {0}", authorId);
+            }
+        }
+
+        // Talearr #42: the author page groups by SeriesBookLink, which came only from the metadata's
+        // member lists, while the Books tab shows the book's own series text. A book the lists miss
+        // is linked by that text: to the series of that name, or to a new one kept in UserSeries so
+        // no refresh deletes it. Once the metadata has the series, its own row takes over.
+        public void GroupNamedSeries(int authorId)
+        {
+            if (authorId <= 0)
+            {
+                return;
+            }
+
+            try
+            {
+                lock (_lock)
+                {
+                    var snapshot = Snapshot();
+                    var authorSeries = _library.GetAuthorSeries(authorId).Where(s => s != null).ToDictionary(s => s.Id);
+                    var linksByBook = authorSeries.Keys.SelectMany(id => _library.GetLinksBySeries(id)).ToLookup(l => l.BookId);
+                    var resolver = new SeriesResolver(this);
+                    var add = new List<SeriesBookLink>();
+                    var update = new List<SeriesBookLink>();
+                    var remove = new List<SeriesBookLink>();
+
+                    foreach (var row in _library.GetBooksByAuthor(authorId).Where(b => b != null && b.Id > 0 && !string.IsNullOrWhiteSpace(b.SeriesName)))
+                    {
+                        var edited = snapshot.SeriesByBookId.ContainsKey(row.Id) ||
+                                     (snapshot.Edits.TryGetValue(WorkKey(row), out var edit) && edit.HasSeries);
+                        if (edited || _removedSeries?.IsRemoved(row.SeriesName) == true)
+                        {
+                            continue;
+                        }
+
+                        var own = linksByBook[row.Id].Where(l => snapshot.UserSeriesIds.Contains(l.SeriesId)).ToList();
+                        var provided = linksByBook[row.Id].Where(l => !snapshot.UserSeriesIds.Contains(l.SeriesId)).ToList();
+                        var position = EmptyToNull(row.SeriesPosition);
+
+                        // A book the metadata groups under another name only joins a series that
+                        // exists, so a differently spelled name does not list it twice.
+                        var target = provided.Any(l => SameSeriesName(authorSeries[l.SeriesId].Title, row.SeriesName))
+                            ? null
+                            : resolver.Resolve(row, row.SeriesName, position, SameSeriesName, create: provided.Count == 0);
+
+                        var current = own.FirstOrDefault(l => l.SeriesId == target?.Id);
+                        remove.AddRange(own.Where(l => l != current));
+
+                        if (target != null && current == null)
+                        {
+                            add.Add(new SeriesBookLink
+                            {
+                                SeriesId = target.Id,
+                                BookId = row.Id,
+                                Position = position,
+                                SeriesPosition = PositionNumber(position),
+                                IsPrimary = position == null || int.TryParse(position, out _),
+                                SeriesInstanceType = "original"
+                            });
+                        }
+                        else if (current != null && EmptyToNull(current.Position) != position)
+                        {
+                            current.Position = position;
+                            current.SeriesPosition = PositionNumber(position);
+                            update.Add(current);
+                        }
+                    }
+
+                    _library.DeleteLinks(remove);
+                    _library.UpdateLinks(update);
+                    _library.AddLinks(add);
+
+                    if (remove.Count > 0)
+                    {
+                        RemoveUnusedUserSeries();
+                    }
+
+                    if (add.Count > 0)
+                    {
+                        _logger.Info("Talearr: grouped {0} book(s) of author {1} with the series they name", add.Count, authorId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Talearr: could not group the books of author {0} by the series they name", authorId);
             }
         }
 
@@ -1189,6 +1315,13 @@ namespace NzbDrone.Core.Talearr.BookEdits
                    string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
+        // Also the same without case, punctuation, a leading article or a trailing "Series".
+        private static bool SameSeriesName(string left, string right)
+        {
+            var key = TalearrAudibleMerge.SeriesNameKey(left);
+            return SameTitle(left, right) || (key.Length > 0 && key == TalearrAudibleMerge.SeriesNameKey(right));
+        }
+
         private static bool IsOriginalLink(SeriesBookLink link)
         {
             return link != null &&
@@ -1255,7 +1388,7 @@ namespace NzbDrone.Core.Talearr.BookEdits
 
             public bool Created { get; private set; }
 
-            public Series Resolve(Book row, string title, string position)
+            public Series Resolve(Book row, string title, string position, Func<string, string, bool> sameName = null, bool create = true)
             {
                 if (string.IsNullOrWhiteSpace(title))
                 {
@@ -1272,12 +1405,13 @@ namespace NzbDrone.Core.Talearr.BookEdits
                 // Provider series first, so an edit naming a provider series links to it.
                 var userIds = _owner.Snapshot().UserSeriesIds;
                 var match = choices
-                    .Where(s => SameTitle(s.Title, title))
+                    .Where(s => (sameName ?? SameTitle)(s.Title, title))
                     .OrderBy(s => userIds.Contains(s.Id) ? 1 : 0)
+                    .ThenBy(s => SameTitle(s.Title, title) ? 0 : 1)
                     .ThenBy(s => s.Id)
                     .FirstOrDefault();
 
-                if (match != null)
+                if (match != null || !create)
                 {
                     return match;
                 }
@@ -1307,7 +1441,7 @@ namespace NzbDrone.Core.Talearr.BookEdits
                     CreatedAt = DateTime.UtcNow
                 });
 
-                _owner._logger.Info("Talearr: created series '{0}' ({1}) for an edit of '{2}'", created.Title, row.MediaType, row.Title);
+                _owner._logger.Info("Talearr: created series '{0}' ({1}) for '{2}'", created.Title, row.MediaType, row.Title);
 
                 choices.Add(created);
                 Created = true;

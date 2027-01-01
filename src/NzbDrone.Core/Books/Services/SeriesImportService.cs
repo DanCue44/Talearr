@@ -8,6 +8,7 @@ using NLog;
 using NzbDrone.Core.Books.Events;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.Talearr.BookEdits;
 
 namespace NzbDrone.Core.Books
 {
@@ -21,6 +22,7 @@ namespace NzbDrone.Core.Books
         private readonly IProvideAuthorInfo _authorInfo;
         private readonly IEventAggregator _eventAggregator;
         private readonly Logger _logger;
+        private readonly ITalearrBookEditService _bookEdits;
         private readonly ConcurrentDictionary<int, byte> _scheduledOrRunningAuthors = new ConcurrentDictionary<int, byte>();
 
         public SeriesImportService(
@@ -30,7 +32,8 @@ namespace NzbDrone.Core.Books
             IRefreshSeriesService refreshSeriesService,
             IProvideAuthorInfo authorInfo,
             IEventAggregator eventAggregator,
-            Logger logger)
+            Logger logger,
+            ITalearrBookEditService bookEdits = null)
         {
             _authorService = authorService;
             _seriesService = seriesService;
@@ -39,6 +42,7 @@ namespace NzbDrone.Core.Books
             _authorInfo = authorInfo;
             _eventAggregator = eventAggregator;
             _logger = logger;
+            _bookEdits = bookEdits;
         }
 
         public void ProcessSeriesForAuthor(int authorMetadataId, Author remoteAuthorSnapshot = null)
@@ -155,6 +159,11 @@ namespace NzbDrone.Core.Books
             catch (Exception ex)
             {
                 _logger.Error(ex, "[SERIES-IMPORT] Error processing series for author {0}", author.Name);
+            }
+            finally
+            {
+                // Talearr #42: also when the metadata sent no series, or not all of their books.
+                _bookEdits?.GroupNamedSeries(author.Id);
             }
         }
 

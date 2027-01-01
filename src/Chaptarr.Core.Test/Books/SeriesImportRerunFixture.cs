@@ -8,6 +8,7 @@ using NzbDrone.Core.Books;
 using NzbDrone.Core.Books.Events;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.Talearr.BookEdits;
 
 namespace Chaptarr.Core.Test.Books
 {
@@ -18,6 +19,9 @@ namespace Chaptarr.Core.Test.Books
     public class SeriesImportRerunFixture
     {
         private Author _author;
+        private IAuthorService _authorService;
+        private ISeriesService _seriesService;
+        private IBookService _bookService;
         private SeriesImportService _subject;
         private RefreshSeriesProxy _refreshSeries;
 
@@ -38,9 +42,12 @@ namespace Chaptarr.Core.Test.Books
             var refreshSeries = DispatchProxy.Create<IRefreshSeriesService, RefreshSeriesProxy>();
             _refreshSeries = (RefreshSeriesProxy)(object)refreshSeries;
 
+            _authorService = authorService;
+            _bookService = bookService;
+            _seriesService = DispatchProxy.Create<ISeriesService, SeriesImportProviderIdentityFixture.SeriesServiceProxy>();
             _subject = new SeriesImportService(
                 authorService,
-                DispatchProxy.Create<ISeriesService, SeriesImportProviderIdentityFixture.SeriesServiceProxy>(),
+                _seriesService,
                 bookService,
                 refreshSeries,
                 DispatchProxy.Create<IProvideAuthorInfo, SeriesImportProviderIdentityFixture.ThrowingProxy<IProvideAuthorInfo>>(),
@@ -73,6 +80,31 @@ namespace Chaptarr.Core.Test.Books
             _subject.Handle(new AuthorRefreshCompleteEvent(Snapshot("second")));
 
             Assert.That(_refreshSeries.Snapshots, Is.EqualTo(new[] { "first", "second" }));
+        }
+
+        // Talearr #42: a refresh whose metadata has no series still groups the books by their own text.
+        [Test]
+        public void the_books_are_grouped_when_the_metadata_has_no_series()
+        {
+            var edits = DispatchProxy.Create<ITalearrBookEditService, BookEditsProxy>();
+            _subject = new SeriesImportService(_authorService, _seriesService, _bookService, null, null, null, LogManager.GetCurrentClassLogger(), edits);
+            _subject.RunInBackground = action => action();
+
+            _subject.Handle(new AuthorRefreshCompleteEvent(new Author { Id = 1, Name = "Nathan Hystad", Series = new List<Series>() }));
+
+            Assert.That(((BookEditsProxy)(object)edits).Grouped, Is.EqualTo(new[] { 1 }));
+        }
+
+        public class BookEditsProxy : DispatchProxy
+        {
+            public List<int> Grouped { get; } = new List<int>();
+
+            protected override object Invoke(MethodInfo targetMethod, object[] args)
+            {
+                Assert.That(targetMethod.Name, Is.EqualTo(nameof(ITalearrBookEditService.GroupNamedSeries)));
+                Grouped.Add((int)args[0]);
+                return null;
+            }
         }
 
         private Author Snapshot(string tag)
